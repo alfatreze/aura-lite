@@ -345,7 +345,7 @@ def capture_hydra_screenshots():
             emu = HeadlessMelonDS(os.path.join(td, "emu"))
             try:
                 emu.boot(hydra_nds, img)
-                emu.run_frames(50)
+                emu.run_frames(95)
                 if post_steps:
                     post_steps(emu)
                 emu.save_png(os.path.join(out_dir, out_name))
@@ -376,6 +376,13 @@ def capture_hydra_screenshots():
     ]
     run_scenario(picker_cfg, "01-shell-picker.png", dummy_files)
 
+    run_scenario(
+        picker_cfg,
+        "02-tech-details.png",
+        dummy_files,
+        post_steps=lambda e: e.tap(BTN_SELECT, settle=18),
+    )
+
     countdown_cfg = {
         "schema_version": 1,
         "default_id": "sakura-infinite",
@@ -385,16 +392,16 @@ def capture_hydra_screenshots():
         "remember_last": False,
         "shells": picker_cfg["shells"][:3],
     }
-    run_scenario(countdown_cfg, "02-countdown-boot.png", dummy_files[:3], post_steps=lambda e: e.run_frames(20))
+    run_scenario(countdown_cfg, "03-countdown-boot.png", dummy_files[:3])
 
     run_scenario(
         {**picker_cfg, "shells": picker_cfg["shells"][:3]},
-        "03-missing-binary.png",
+        "04-missing-binary.png",
         dummy_files[:2],
-        post_steps=lambda e: (e.tap(BTN_DOWN, settle=12), e.tap(BTN_DOWN, settle=12)),
+        post_steps=lambda e: (e.tap(BTN_RIGHT, settle=14), e.tap(BTN_RIGHT, settle=28)),
     )
 
-    run_scenario({"schema_version": 1, "default_id": None, "menu_hotkey": "SELECT", "autoboot_mode": "menu", "shells": []}, "04-empty-setup.png")
+    run_scenario({"schema_version": 1, "default_id": None, "menu_hotkey": "SELECT", "autoboot_mode": "menu", "shells": []}, "05-empty-setup.png")
 
 
 def pack_date(y: int, m: int, d: int) -> int:
