@@ -72,3 +72,31 @@ TEST_CASE(AuraLiteV02, RasalopaPlaytimeAccumulation)
     EXPECT_TRUE(LoadRasalopaPlaytimeTotal("AENE") == 40);
     EXPECT_TRUE(LoadRasalopaPlaytimeTotal("YQUE") == 90);
 }
+
+TEST_CASE(AuraLiteV02, AutoDayNightRtcThemeResolution)
+{
+    AppSettings st;
+    st.theme = "cyber-berry";
+    EXPECT_TRUE(strcmp(st.ResolveActiveThemeForHour(11), "cyber-berry") == 0);
+
+    st.autoDayNight = true;
+    st.dayTheme = "sakura-light";
+    st.nightTheme = "midnight-ocean";
+    st.dayStartHour = 7;
+    st.nightStartHour = 19;
+    EXPECT_TRUE(strcmp(st.ResolveActiveThemeForHour(12), "sakura-light") == 0);
+    EXPECT_TRUE(strcmp(st.ResolveActiveThemeForHour(22), "midnight-ocean") == 0);
+    EXPECT_TRUE(strcmp(st.ResolveActiveThemeForHour(4), "midnight-ocean") == 0);
+
+    {
+        JsonAppSettingsService svc("/_aura/daynight_test.json");
+        svc.GetAppSettings().autoDayNight = true;
+        svc.GetAppSettings().dayTheme = "matcha-cream";
+        svc.GetAppSettings().nightTheme = "sakura";
+        svc.Save();
+    }
+    JsonAppSettingsService reloaded("/_aura/daynight_test.json");
+    EXPECT_TRUE(reloaded.GetAppSettings().autoDayNight);
+    EXPECT_TRUE(strcmp(reloaded.GetAppSettings().dayTheme.GetString(), "matcha-cream") == 0);
+    EXPECT_TRUE(strcmp(reloaded.GetAppSettings().ResolveActiveThemeForHour(9), "matcha-cream") == 0);
+}

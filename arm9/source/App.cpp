@@ -1,5 +1,6 @@
 #include "common.h"
 #include <algorithm>
+#include <ctime>
 #include <vector>
 #include <libtwl/mem/memVram.h>
 #include <libtwl/gfx/gfx.h>
@@ -195,8 +196,17 @@ void App::LoadTheme()
         }
     }
 
+    String<char, 64> resolvedTheme = _appSettingsService.GetAppSettings().theme;
+    if (_appSettingsService.GetAppSettings().autoDayNight)
+    {
+        time_t now = time(nullptr);
+        struct tm* tmNow = localtime(&now);
+        u8 hour = tmNow ? static_cast<u8>(tmNow->tm_hour) : 12;
+        resolvedTheme = _appSettingsService.GetAppSettings().ResolveActiveThemeForHour(hour);
+    }
+
     ThemeInfoFactory themeInfoFactory;
-    auto themeInfo = themeInfoFactory.CreateFromThemeFolder(_appSettingsService.GetAppSettings().theme);
+    auto themeInfo = themeInfoFactory.CreateFromThemeFolder(resolvedTheme);
     if (!themeInfo)
     {
         LOG_DEBUG("Failed to load theme '%s'. Using fallback theme.\n", _appSettingsService.GetAppSettings().theme.GetString());

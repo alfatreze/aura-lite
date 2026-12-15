@@ -124,6 +124,25 @@ public:
     bool cleanFilenames = true;
     bool showCalendar = true;
     bool kioskMode = false;
+    bool autoDayNight = false;
+    String<char, 64> dayTheme = "sakura-light";
+    String<char, 64> nightTheme = "sakura";
+    u8 dayStartHour = 7;
+    u8 nightStartHour = 19;
+
+    const char* ResolveActiveThemeForHour(u8 rtcHour) const
+    {
+        if (!autoDayNight)
+            return theme.GetString();
+        u8 h = static_cast<u8>(rtcHour % 24);
+        bool isDay = (dayStartHour == nightStartHour)
+            ? true
+            : ((dayStartHour < nightStartHour)
+                ? (h >= dayStartHour && h < nightStartHour)
+                : (h >= dayStartHour || h < nightStartHour));
+        const char* chosen = isDay ? dayTheme.GetString() : nightTheme.GetString();
+        return (chosen && chosen[0] != 0) ? chosen : theme.GetString();
+    }
 
     std::vector<String<char, 256>> favorites;
     std::vector<String<char, 256>> recentFiles;

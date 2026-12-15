@@ -26,6 +26,11 @@
 #define KEY_CLEAN_FILENAMES          "cleanFilenames"
 #define KEY_SHOW_CALENDAR            "showCalendar"
 #define KEY_KIOSK_MODE               "kioskMode"
+#define KEY_AUTO_DAY_NIGHT           "autoDayNight"
+#define KEY_DAY_THEME                "dayTheme"
+#define KEY_NIGHT_THEME              "nightTheme"
+#define KEY_DAY_START_HOUR           "dayStartHour"
+#define KEY_NIGHT_START_HOUR         "nightStartHour"
 #define KEY_FAVORITES                "favorites"
 #define KEY_RECENT_FILES             "recentFiles"
 #define KEY_HIDDEN_PATHS             "hiddenPaths"
@@ -284,6 +289,11 @@ static std::unique_ptr<u8[]> writeJson(const AppSettings* appSettings, u32& leng
     json[KEY_CLEAN_FILENAMES] = appSettings->cleanFilenames;
     json[KEY_SHOW_CALENDAR] = appSettings->showCalendar;
     json[KEY_KIOSK_MODE] = appSettings->kioskMode;
+    json[KEY_AUTO_DAY_NIGHT] = appSettings->autoDayNight;
+    json[KEY_DAY_THEME] = appSettings->dayTheme.GetString();
+    json[KEY_NIGHT_THEME] = appSettings->nightTheme.GetString();
+    json[KEY_DAY_START_HOUR] = appSettings->dayStartHour;
+    json[KEY_NIGHT_START_HOUR] = appSettings->nightStartHour;
     serializePathArray(json, KEY_FAVORITES, appSettings->favorites);
     serializePathArray(json, KEY_RECENT_FILES, appSettings->recentFiles);
     serializePathArray(json, KEY_HIDDEN_PATHS, appSettings->hiddenPaths);
@@ -404,6 +414,13 @@ static void readJson(AppSettings* appSettings, const JsonDocument& json)
     appSettings->cleanFilenames = json[KEY_CLEAN_FILENAMES] | appSettings->cleanFilenames;
     appSettings->showCalendar = json[KEY_SHOW_CALENDAR] | appSettings->showCalendar;
     appSettings->kioskMode = json[KEY_KIOSK_MODE] | appSettings->kioskMode;
+    appSettings->autoDayNight = json[KEY_AUTO_DAY_NIGHT] | appSettings->autoDayNight;
+    appSettings->dayTheme = json[KEY_DAY_THEME] | appSettings->dayTheme.GetString();
+    appSettings->nightTheme = json[KEY_NIGHT_THEME] | appSettings->nightTheme.GetString();
+    int dsHr = json[KEY_DAY_START_HOUR] | static_cast<int>(appSettings->dayStartHour);
+    appSettings->dayStartHour = static_cast<u8>((dsHr >= 0 && dsHr <= 23) ? dsHr : 7);
+    int nsHr = json[KEY_NIGHT_START_HOUR] | static_cast<int>(appSettings->nightStartHour);
+    appSettings->nightStartHour = static_cast<u8>((nsHr >= 0 && nsHr <= 23) ? nsHr : 19);
 
     RomBrowserLayout romBrowserLayout;
     if (tryParseRomBrowserLayout(json[KEY_ROM_BROWSER_LAYOUT].as<const char*>(),
