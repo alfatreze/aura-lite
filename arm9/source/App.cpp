@@ -40,6 +40,7 @@
 #include "splashTop.h"
 #include "aura/aura_launch_state.h"
 #include "services/loader/LoaderCaps.h"
+#include "services/settings/BackdropFxCatalog.h"
 #include "App.h"
 
 #define SPLASH_FRAMES       44
@@ -164,11 +165,12 @@ void App::ApplySakuraThemeCustomization(bool liveUpdate)
         darkMode = false;
     _theme->UpdateColorScheme(primary, darkMode);
 
+    _dialogPresenter.SetReducedMotion(s.reducedMotion);
     if (_bottomBackground)
     {
         _bottomBackground->SetPetalDensity(s.petalDensity);
         _bottomBackground->SetBackdropFxMode(
-            static_cast<u8>(AppSettings::ResolveDsBackdropFx(s.backdropFxId.GetString(), s.reducedMotion)));
+            static_cast<u8>(ResolveDsBackdropFxFromCatalog(s.backdropFxId.GetString(), s.reducedMotion)));
     }
 
     if (liveUpdate)
@@ -299,6 +301,7 @@ void App::Run()
 
     _dialogPresenter.InitVram();
 
+    RefreshDsBackdropFxCatalog();
     LoadTheme();
 
     _ioTaskQueue.StartThread(1, _ioTaskThreadStack, sizeof(_ioTaskThreadStack));
@@ -361,7 +364,8 @@ void App::Run()
         _romBrowserController.TryQuickBootLastGame();
     }
 
-    _fadeAnimator = Animator(16, 0, sSplashShown ? 10 : 16, &md::sys::motion::easing::linear);
+    const bool reducedMotion = _appSettingsService.GetAppSettings().reducedMotion;
+    _fadeAnimator = Animator(16, 0, reducedMotion ? 0 : (sSplashShown ? 10 : 16), &md::sys::motion::easing::linear);
 
     MainLoop();
     sSplashShown = true;
@@ -432,7 +436,8 @@ void App::MainLoop()
 
 void App::Exit()
 {
-    _fadeAnimator.Goto(16, 16, &md::sys::motion::easing::linear);
+    const bool reducedMotion = _appSettingsService.GetAppSettings().reducedMotion;
+    _fadeAnimator.Goto(16, reducedMotion ? 0 : 16, &md::sys::motion::easing::linear);
     _exit = true;
 }
 

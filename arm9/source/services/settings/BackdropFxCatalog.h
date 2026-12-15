@@ -123,3 +123,22 @@ inline bool ParseDsBackdropEffectJson(const char* jsonText, size_t jsonLen, DsBa
 
 /// @brief Scans /_pico/effects and /_aura/effects on SD for compatible drop-in packs.
 std::vector<DsBackdropFxPack> ScanDsBackdropEffects();
+
+/// @brief Refreshes the runtime Backdrop FX catalog with the 4 built-in DS packs
+///        merged with valid drop-in effect.json packs from picoRoot and auraRoot.
+void RefreshDsBackdropFxCatalog(
+    const char* picoRoot = "/_pico/effects",
+    const char* auraRoot = "/_aura/effects");
+
+/// @brief Returns the active runtime Backdrop FX catalog (seeded with built-ins on first access).
+const std::vector<DsBackdropFxPack>& GetDsBackdropFxCatalog();
+
+/// @brief Resolves a Backdrop FX ID through the runtime catalog, honoring reduceMotion
+///        and safely resolving 3DS-only dsFallback targets in a single hop.
+AppSettings::DsBackdropFxMode ResolveDsBackdropFxFromCatalog(
+    const char* rawId,
+    bool reduceMotion,
+    DsBackdropFxPack* outMatched = nullptr);
+
+/// @brief Returns the human-readable display name for a Backdrop FX ID via the runtime catalog.
+const char* GetDsBackdropFxDisplayName(const char* rawId, bool reduceMotion);

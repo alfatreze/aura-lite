@@ -16,6 +16,7 @@ SRCS := \
 	tests/test_p1_09.cpp \
 	tests/test_wave4_p0_p1.cpp \
 	tests/test_wave5_p2_01_p2_02.cpp \
+	tests/test_wave6_p2_09_p2_10.cpp \
 	tests/shims/host_fs.cpp \
 	tests/shims/host_stubs.cpp \
 	arm9/source/core/StringUtil.cpp \

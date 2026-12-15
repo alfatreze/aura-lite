@@ -13,6 +13,10 @@ Aura Lite is a modified derivative fork of LNH-team/pico-launcher
 licenses/pico-launcher.txt). Altered source files are marked and documented
 in git history and CHANGELOG.md.
 
+First-Party & Ecosystem Components:
+- aura-core — Apache License, Version 2.0 (../aura-core/LICENSE)
+- Ecosystem Licensing & Clean-Room Matrix: ../aura/docs/LICENSING_MATRIX.md
+
 Third-Party Components & Licenses (see licenses/ and libs/):
 - LNH-team/pico-launcher — zlib License (licenses/pico-launcher.txt)
 - libtwl (Gericom) — zlib License (libs/libtwl/LICENSE.txt)

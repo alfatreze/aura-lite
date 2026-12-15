@@ -13,6 +13,7 @@
 #include "themes/ThemeInfoFactory.h"
 #include "themes/ThemeFactory.h"
 #include "themes/sakura/SakuraColorPalette.h"
+#include "services/settings/BackdropFxCatalog.h"
 #include "SettingsProcess.h"
 
 SettingsProcess::SettingsProcess(IAppSettingsService& appSettingsService)
@@ -97,7 +98,8 @@ void SettingsProcess::Run()
     rtos_disableIrqMask(RTOS_IRQ_VCOUNT);
     rtos_setIrqFunc(RTOS_IRQ_VCOUNT, [] (u32 mask) { ((SettingsProcess*)gProcessManager.GetRunningProcess())->VCountIrq(); });
 
-    _fadeAnimator = Animator(16, 0, 16, &md::sys::motion::easing::linear);
+    const bool reducedMotion = _appSettingsService.GetAppSettings().reducedMotion;
+    _fadeAnimator = Animator(16, 0, reducedMotion ? 0 : 16, &md::sys::motion::easing::linear);
 
     MainLoop();
 
@@ -107,7 +109,8 @@ void SettingsProcess::Run()
 
 void SettingsProcess::Exit()
 {
-    _fadeAnimator.Goto(16, 16, &md::sys::motion::easing::linear);
+    const bool reducedMotion = _appSettingsService.GetAppSettings().reducedMotion;
+    _fadeAnimator.Goto(16, reducedMotion ? 0 : 16, &md::sys::motion::easing::linear);
     _exit = true;
 }
 
@@ -126,6 +129,7 @@ void SettingsProcess::InitVramMapping() const
 
 void SettingsProcess::LoadTheme()
 {
+    RefreshDsBackdropFxCatalog();
     ThemeInfoFactory themeInfoFactory;
     auto themeInfo = themeInfoFactory.CreateFromThemeFolder(_appSettingsService.GetAppSettings().theme);
     if (!themeInfo)
@@ -144,7 +148,7 @@ void SettingsProcess::LoadTheme()
     // _topBackground->LoadResources(*_theme, _subVramContext);
     _bottomBackground = _theme->CreateRomBrowserBottomBackground();
     _bottomBackground->SetPetalDensity(_appSettingsService.GetAppSettings().petalDensity);
-    _bottomBackground->SetBackdropFxMode(static_cast<u8>(AppSettings::ResolveDsBackdropFx(
+    _bottomBackground->SetBackdropFxMode(static_cast<u8>(ResolveDsBackdropFxFromCatalog(
         _appSettingsService.GetAppSettings().backdropFxId.GetString(),
         _appSettingsService.GetAppSettings().reducedMotion)));
     _bottomBackground->LoadResources(*_theme, _mainVramContext);

@@ -89,6 +89,22 @@ Every tool works offline right on original DS (NTR) as well as DSi & 3DS (TWL):
 
 ---
 
+## Capability & Verification Status Matrix
+
+| Category | Capability / Component | Current Verification Status | Notes |
+| --- | --- | --- | --- |
+| **Integrated & Host-Verified** | Layouts, Kinetic Scroll, Input Repeater, Search & Clean Names | **Verified (Host ASan/UBSan + melonDS)** | Native C++20 host harness (`make test`) + headless `melondsds_libretro` capture suite (`make emu`) |
+| **Integrated & Host-Verified** | Atomic Settings (`/_aura/settings.json`), Backdrop FX Catalog, Reduced Motion | **Verified (Host ASan/UBSan)** | Validated atomic `.part`/`.bak` writes, drop-in `effect.json` discovery, `dsFallback`, and persistent `reducedMotion` |
+| **Integrated & Host-Verified** | Multi-User Profiles, Kid-Lock PIN, Per-Profile FNV-32 Saves & Playtime | **Verified (Host ASan/UBSan)** | Pure-ASCII `/_aura/p/<uid8>/` isolation, `.prev.sav` preservation, idempotent launch-state playtime credit |
+| **Integrated & Host-Verified** | Cheats (`usrcheat.dat`), Game Notes, Activity Log, Text/BMP Viewers | **Verified (Host ASan/UBSan + melonDS)** | Streaming cheat parser, atomic `.bmp` notes, dual-screen bitmap viewers |
+| **Integrated & Host-Verified** | ARM7 + ARM9 Build (`LAUNCHER.nds`) | **Verified (BlocksDS Toolchain)** | Clean `make -j8` compilation via `arm-none-eabi-gcc` / `libtwl` / `libnds` |
+| **External Loader Handoffs** | **Pico-Loader** (`/_pico/picoLoader*.bin`, PLE1 header, DLDI bounds) | **Handoff & Bounds Host-Verified** | Binary/DLDI bounds & PLE1 quick-return header validated on host; execution handed off externally |
+| **External Loader Handoffs** | **nds-bootstrap** (`/_nds/nds-bootstrap.ini` transactional staging/restore) | **Tx Staging Host-Verified** | `SAV_PATH` staging, backup, and external-edit preservation tested on host; runtime executed by external `nds-bootstrap` |
+| **External Loader Handoffs** | **Lumen** (`/LUMEN_SWITCHER.nds`, `/_picoboot.nds`, `/boot.nds` via `L+R+SELECT`) | **Chainload Staging Implemented** | Writes `/_switcher/force_menu` and invokes external switcher binary |
+| **Pending Physical Hardware Gates** | **DS Lite / DSi Hardware** (real flashcart DLDI, DSi internal SD, RTC, backlight, cold quick-return) | **Pending Physical Verification** | Requires real DS Lite (DSpico / M3 DS Real) & DSi hardware run-through |
+
+---
+
 ## License
 
 Aura Lite is licensed under the **Apache License, Version 2.0** — see [LICENSE](LICENSE) and [NOTICE](NOTICE).  

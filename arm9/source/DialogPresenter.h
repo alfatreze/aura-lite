@@ -75,6 +75,9 @@ public:
         return _curState != State::Idle;
     }
 
+    void SetReducedMotion(bool reducedMotion) { _reducedMotion = reducedMotion; }
+    bool IsReducedMotion() const { return _reducedMotion; }
+
 private:
     enum class State
     {
@@ -99,6 +102,7 @@ private:
     int _drawerDragStartPos = 88;
     State _curState = State::Idle;
     State _newState = State::Idle;
+    bool _reducedMotion = false;
 
     bool IsCurrentSideDrawer() const
     {

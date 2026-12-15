@@ -721,7 +721,7 @@ void RecyclerView::SetScrollOffset(int offset, bool animate)
 {
     offset = std::clamp(offset, GetMaxScrollOffset(), 0);
 
-    if (!animate)
+    if (!animate || _reducedMotion)
     {
         _kineticScroller.SetImmediate(offset);
     }

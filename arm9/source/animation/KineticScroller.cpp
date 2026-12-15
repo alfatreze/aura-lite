@@ -24,6 +24,8 @@ fix32<12> KineticScroller::ClampOverscroll(fix32<12> rawOffset) const
 {
     fix32<12> minFx(_minOffset);
     fix32<12> maxFx(_maxOffset);
+    if (_reducedMotion)
+        return rawOffset.Clamp(minFx, maxFx);
     fix32<12> limit(MAX_OVERSCROLL_PX);
 
     if (rawOffset > maxFx)
@@ -88,6 +90,14 @@ void KineticScroller::EndDrag()
 
     _dragging = false;
 
+    if (_reducedMotion)
+    {
+        _velocity = 0;
+        _coasting = false;
+        _position = fix32<12>(GetValue()).Clamp(fix32<12>(_minOffset), fix32<12>(_maxOffset));
+        return;
+    }
+
     if (_deltaCount == 0 || _staleFrames >= 3)
     {
         _velocity = 0;
@@ -131,6 +141,11 @@ bool KineticScroller::InterruptCoasting()
 
 void KineticScroller::AnimateTo(int targetOffset, u32 duration, const Curve* curve)
 {
+    if (_reducedMotion)
+    {
+        SetImmediate(targetOffset);
+        return;
+    }
     targetOffset = std::clamp(targetOffset, _minOffset, _maxOffset);
     _dragging = false;
     _coasting = false;
@@ -149,6 +164,21 @@ void KineticScroller::SetImmediate(int offset)
     _velocity = 0;
     _position = fix32<12>(offset);
     _animator = Animator<int>(offset);
+}
+
+void KineticScroller::SetReducedMotion(bool reducedMotion)
+{
+    _reducedMotion = reducedMotion;
+    if (_reducedMotion && _coasting)
+    {
+        _velocity = 0;
+        _coasting = false;
+        _position = fix32<12>(GetValue()).Clamp(fix32<12>(_minOffset), fix32<12>(_maxOffset));
+    }
+    if (_reducedMotion && _usingAnimator)
+    {
+        SetImmediate(_animator.GetTargetValue());
+    }
 }
 
 bool KineticScroller::Update()

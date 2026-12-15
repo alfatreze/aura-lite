@@ -35,6 +35,10 @@ RomBrowserView::RomBrowserView(
     _fileGridView = displayMode.CreateRecyclerView(romBrowserViewFactory);
     _fileGridView->SetShoulderPagingEnabled(false);
     _fileGridView->SetSwipeLeftCallback(OnSwipeLeft, this);
+    if (_viewModel.IsValid())
+    {
+        _fileGridView->SetReducedMotion(_viewModel->GetRomBrowserController()->GetAppSettings().reducedMotion);
+    }
     if (!displayMode.IsVertical() && _viewModel.IsValid() &&
         _viewModel->GetRomBrowserController()->GetRomBrowserDisplaySettings().layout == RomBrowserLayout::HorizontalIconGrid)
     {
@@ -205,6 +209,10 @@ void RomBrowserView::InitVram(const VramContext& vramContext)
 
 void RomBrowserView::Update()
 {
+    if (_viewModel.IsValid() && _fileGridView.IsValid())
+    {
+        _fileGridView->SetReducedMotion(_viewModel->GetRomBrowserController()->GetAppSettings().reducedMotion);
+    }
     _fileRecyclerAdapter->SetIconFrameCounter(_viewModel->GetIconFrameCounter());
     _fileGridView->Update();
     _viewModel->SetSelectedItem(_fileGridView->GetSelectedItem());

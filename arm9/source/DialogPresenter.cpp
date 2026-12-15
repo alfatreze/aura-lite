@@ -57,19 +57,30 @@ void DialogPresenter::Update()
         {
             case State::BottomSheetVisible:
             {
-                _scrimAnimator.Goto(5, md::sys::motion::duration::short2,
-                    &md::sys::motion::easing::linear);
-                if (IsCurrentSideDrawer())
+                if (_reducedMotion)
                 {
-                    _xAnimator = Animator<int>(DRAWER_CLOSED_X);
-                    _xAnimator.Goto(DRAWER_OPEN_X, md::sys::motion::duration::medium2,
-                        &md::sys::motion::easing::emphasizedDecelerate);
+                    _scrimAnimator = Animator<int>(5, 5, 1, &md::sys::motion::easing::linear);
+                    if (IsCurrentSideDrawer())
+                        _xAnimator = Animator<int>(DRAWER_OPEN_X);
+                    else
+                        _yAnimator = Animator<int>(32);
                 }
                 else
                 {
-                    _yAnimator = Animator<int>(192);
-                    _yAnimator.Goto(32, md::sys::motion::duration::long2,
-                        &md::sys::motion::easing::emphasizedDecelerate);
+                    _scrimAnimator.Goto(5, md::sys::motion::duration::short2,
+                        &md::sys::motion::easing::linear);
+                    if (IsCurrentSideDrawer())
+                    {
+                        _xAnimator = Animator<int>(DRAWER_CLOSED_X);
+                        _xAnimator.Goto(DRAWER_OPEN_X, md::sys::motion::duration::medium2,
+                            &md::sys::motion::easing::emphasizedDecelerate);
+                    }
+                    else
+                    {
+                        _yAnimator = Animator<int>(192);
+                        _yAnimator.Goto(32, md::sys::motion::duration::long2,
+                            &md::sys::motion::easing::emphasizedDecelerate);
+                    }
                 }
                 if (!_oldFocus)
                 {
@@ -82,8 +93,15 @@ void DialogPresenter::Update()
             {
                 if (!_nextDialog)
                 {
-                    _scrimAnimator.Goto(0, md::sys::motion::duration::short4,
-                        &md::sys::motion::easing::emphasizedAccelerate);
+                    if (_reducedMotion)
+                    {
+                        _scrimAnimator = Animator<int>(0, 0, 1, &md::sys::motion::easing::linear);
+                    }
+                    else
+                    {
+                        _scrimAnimator.Goto(0, md::sys::motion::duration::short4,
+                            &md::sys::motion::easing::emphasizedAccelerate);
+                    }
                     if (_oldFocus)
                     {
                         _focusManager->Focus(_oldFocus);
@@ -92,13 +110,27 @@ void DialogPresenter::Update()
                 }
                 if (IsCurrentSideDrawer())
                 {
-                    _xAnimator.Goto(DRAWER_CLOSED_X, md::sys::motion::duration::short4,
-                        &md::sys::motion::easing::emphasizedAccelerate);
+                    if (_reducedMotion)
+                    {
+                        _xAnimator = Animator<int>(DRAWER_CLOSED_X);
+                    }
+                    else
+                    {
+                        _xAnimator.Goto(DRAWER_CLOSED_X, md::sys::motion::duration::short4,
+                            &md::sys::motion::easing::emphasizedAccelerate);
+                    }
                 }
                 else
                 {
-                    _yAnimator.Goto(192, md::sys::motion::duration::short4,
-                        &md::sys::motion::easing::emphasizedAccelerate);
+                    if (_reducedMotion)
+                    {
+                        _yAnimator = Animator<int>(192);
+                    }
+                    else
+                    {
+                        _yAnimator.Goto(192, md::sys::motion::duration::short4,
+                            &md::sys::motion::easing::emphasizedAccelerate);
+                    }
                 }
                 break;
             }
@@ -307,8 +339,11 @@ void DialogPresenter::HandlePenUp(const Point& lastTouchPoint, FocusManager& foc
                 }
                 else
                 {
-                    _xAnimator.Goto(DRAWER_OPEN_X, md::sys::motion::duration::short3,
-                        &md::sys::motion::easing::emphasizedDecelerate);
+                    if (_reducedMotion)
+                        _xAnimator = Animator<int>(DRAWER_OPEN_X);
+                    else
+                        _xAnimator.Goto(DRAWER_OPEN_X, md::sys::motion::duration::short3,
+                            &md::sys::motion::easing::emphasizedDecelerate);
                 }
                 return;
             }

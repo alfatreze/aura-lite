@@ -214,7 +214,9 @@ void CoverFlowRecyclerView::HandlePenUp(const Point& lastTouchPoint, FocusManage
     if (_hasScrollStarted)
     {
         fix32<12> avgVx = _flickTracker.ComputeAverageVelocity();
-        fix32<12> flickItems = (-avgVx * (2.5 / COVER_WIDTH) * 8).Clamp(fix32<12>(-6), fix32<12>(6));
+        fix32<12> flickItems = _reducedMotion
+            ? fix32<12>(0)
+            : (-avgVx * (2.5 / COVER_WIDTH) * 8).Clamp(fix32<12>(-6), fix32<12>(6));
         int targetIdx = std::clamp((_scrollAnimator.GetValue() + flickItems + 0.5).Int(), 0, (int)_itemCount - 1);
         SetSelectedItem(targetIdx, false);
     }
@@ -244,7 +246,7 @@ void CoverFlowRecyclerView::SetSelectedItem(int itemIdx, bool initial)
         gUiSoundService.Play(UiSound::ScrollTick);
     }
 
-    if (initial)
+    if (initial || _reducedMotion)
     {
         _scrollAnimator = Animator<fix32<12>>(itemIdx);
     }

@@ -22,6 +22,9 @@ public:
     void AnimateTo(int targetOffset, u32 duration, const Curve* curve);
     void SetImmediate(int offset);
 
+    void SetReducedMotion(bool reducedMotion);
+    bool IsReducedMotion() const { return _reducedMotion; }
+
     /// @brief Advances physics/animation by one 60 Hz frame.
     /// @return True while dragging, coasting, or animating.
     bool Update();
@@ -42,6 +45,7 @@ private:
     bool _dragging = false;
     bool _coasting = false;
     bool _usingAnimator = false;
+    bool _reducedMotion = false;
     Animator<int> _animator = Animator<int>(0);
 
     int _dragStartTouch = 0;

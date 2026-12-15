@@ -1,10 +1,13 @@
 #pragma once
+#include <strings.h>
+#include <vector>
 #include "core/mini-printf.h"
 #include "bgm/IBgmService.h"
 #include "bgm/UiSoundService.h"
 #include "themes/sakura/SakuraColorPalette.h"
 #include "systemIpc.h"
 #include "../IRomBrowserController.h"
+#include "services/settings/BackdropFxCatalog.h"
 #include "services/settings/RomBrowserDisplaySettings.h"
 
 /// @brief View model for Display Settings and live Sakura Infinite customizer.
@@ -92,17 +95,65 @@ public:
     void CycleBackdropFx()
     {
         auto& s = _romBrowserController->GetMutableAppSettings();
-        auto cur = AppSettings::ResolveDsBackdropFx(s.backdropFxId.GetString(), s.reducedMotion);
-        auto next = static_cast<AppSettings::DsBackdropFxMode>((static_cast<u8>(cur) + 1) % 4);
-        s.backdropFxId = AppSettings::DsBackdropFxId(next);
-        if (next != AppSettings::DsBackdropFxMode::Calm)
-            s.reducedMotion = false;
+        const auto& catalog = GetDsBackdropFxCatalog();
+        std::vector<size_t> dsIndices;
+        dsIndices.reserve(catalog.size());
+        for (size_t i = 0; i < catalog.size(); ++i)
+        {
+            if (catalog[i].supportsDs)
+                dsIndices.push_back(i);
+        }
+
+        const DsBackdropFxPack* nextPack = nullptr;
+        if (!dsIndices.empty())
+        {
+            size_t curPos = dsIndices.size();
+            for (size_t j = 0; j < dsIndices.size(); ++j)
+            {
+                if (strcasecmp(catalog[dsIndices[j]].id.GetString(), s.backdropFxId.GetString()) == 0)
+                {
+                    curPos = j;
+                    break;
+                }
+            }
+            const size_t nextPos = (curPos < dsIndices.size()) ? ((curPos + 1) % dsIndices.size()) : 0;
+            nextPack = &catalog[dsIndices[nextPos]];
+            s.backdropFxId = nextPack->id;
+        }
+        else
+        {
+            auto cur = AppSettings::ResolveDsBackdropFx(s.backdropFxId.GetString(), false);
+            auto next = static_cast<AppSettings::DsBackdropFxMode>((static_cast<u8>(cur) + 1) % 4);
+            s.backdropFxId = AppSettings::DsBackdropFxId(next);
+        }
+
         _romBrowserController->SaveSettingsAsync();
         _romBrowserController->SyncActiveProfileVisuals();
         _romBrowserController->NotifyThemeSettingsChanged();
-        char msg[32];
-        mini_snprintf(msg, sizeof(msg), "Backdrop: %s", AppSettings::DsBackdropFxLabel(next));
+
+        char msg[40];
+        if (s.reducedMotion)
+        {
+            mini_snprintf(msg, sizeof(msg), "Saved FX (Reduced Motion ON)");
+        }
+        else
+        {
+            const char* displayName = nextPack
+                ? nextPack->name.GetString()
+                : GetDsBackdropFxDisplayName(s.backdropFxId.GetString(), false);
+            mini_snprintf(msg, sizeof(msg), "Backdrop: %s", displayName);
+        }
         _romBrowserController->ShowToast(msg);
+        gUiSoundService.Play(UiSound::Confirm);
+    }
+
+    void ToggleReducedMotion()
+    {
+        auto& s = _romBrowserController->GetMutableAppSettings();
+        s.reducedMotion = !s.reducedMotion;
+        _romBrowserController->SaveSettingsAsync();
+        _romBrowserController->NotifyThemeSettingsChanged();
+        _romBrowserController->ShowToast(s.reducedMotion ? "Reduced Motion: ON" : "Reduced Motion: OFF");
         gUiSoundService.Play(UiSound::Confirm);
     }
 

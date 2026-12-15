@@ -22,6 +22,7 @@
 #include "themes/sakura/SakuraColorPalette.h"
 #include "themes/IFontRepository.h"
 #include "bgm/UiSoundService.h"
+#include "services/settings/BackdropFxCatalog.h"
 #include "DisplaySettingsBottomSheetView.h"
 
 namespace
@@ -281,7 +282,11 @@ void DisplaySettingsBottomSheetView::ActivateChip(int idx)
 void DisplaySettingsBottomSheetView::RefreshChipTexts(bool force)
 {
     const auto& s = _viewModel->GetAppSettings();
-    auto fxMode = AppSettings::ResolveDsBackdropFx(s.backdropFxId.GetString(), s.reducedMotion);
+    auto fxMode = ResolveDsBackdropFxFromCatalog(s.backdropFxId.GetString(), s.reducedMotion);
+    u32 fxIdHash = 0;
+    const char* fxIdStr = s.backdropFxId.GetString();
+    for (int i = 0; fxIdStr && fxIdStr[i] != '\0'; ++i)
+        fxIdHash = fxIdHash * 31u + static_cast<u8>(fxIdStr[i]);
     u32 nameHash = 0;
     const char* profName = _viewModel->GetActiveProfileName();
     for (int i = 0; profName && profName[i] != '\0'; ++i)
@@ -297,12 +302,13 @@ void DisplaySettingsBottomSheetView::RefreshChipTexts(bool force)
         | (static_cast<u32>(s.cleanFilenames ? 1 : 0) << 14)
         | (static_cast<u32>(_pinEntryActive ? 1 : 0) << 15)
         | (static_cast<u32>(_pinAttemptLen & 7) << 16)
-        | ((nameHash & 0x1FFFu) << 19);
+        | (static_cast<u32>(s.reducedMotion ? 1 : 0) << 19)
+        | (((nameHash ^ fxIdHash) & 0xFFFu) << 20);
     if (!force && sig == _chipRefreshSig)
         return;
     _chipRefreshSig = sig;
 
-    char buf[28];
+    char buf[48];
     mini_snprintf(buf, sizeof(buf), "Shuf: %s", SakuraColorPalette::SHUFFLE_NAMES[s.themeShuffleMode % 3]);
     _chipLabels[0]->SetText(buf);
 
@@ -315,7 +321,8 @@ void DisplaySettingsBottomSheetView::RefreshChipTexts(bool force)
     mini_snprintf(buf, sizeof(buf), "Grid: %u %s", s.gridRows, s.gridRows == 1 ? "Row" : "Rows");
     _chipLabels[3]->SetText(buf);
 
-    mini_snprintf(buf, sizeof(buf), "Fx: %s", AppSettings::DsBackdropFxLabel(fxMode));
+    mini_snprintf(buf, sizeof(buf), "Fx: %s",
+        GetDsBackdropFxDisplayName(s.backdropFxId.GetString(), s.reducedMotion));
     _chipLabels[4]->SetText(buf);
 
     mini_snprintf(buf, sizeof(buf), "Gifts: %s", s.giftWrapMode ? "On" : "Off");

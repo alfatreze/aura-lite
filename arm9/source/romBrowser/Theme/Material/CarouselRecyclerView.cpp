@@ -276,7 +276,9 @@ void CarouselRecyclerView::HandlePenUp(const Point& lastTouchPoint, FocusManager
     if (_hasScrollStarted && _itemCount > 0)
     {
         fix32<12> avgVx = _flickTracker.ComputeAverageVelocity();
-        fix32<12> flickItems = (-avgVx * (2.5 / COVER_WIDTH) * 8).Clamp(fix32<12>(-6), fix32<12>(6));
+        fix32<12> flickItems = _reducedMotion
+            ? fix32<12>(0)
+            : (-avgVx * (2.5 / COVER_WIDTH) * 8).Clamp(fix32<12>(-6), fix32<12>(6));
         int targetIdx = std::clamp((_scrollAnimator.GetValue() + flickItems + 0.5).Int(), 0, (int)_itemCount - 1);
         SetSelectedItem(targetIdx, false);
         if (_selectedItem)
@@ -311,7 +313,7 @@ void CarouselRecyclerView::SetSelectedItem(int itemIdx, bool initial)
         gUiSoundService.Play(UiSound::ScrollTick);
     }
 
-    if (initial)
+    if (initial || _reducedMotion)
     {
         _scrollAnimator = Animator<fix32<12>>(itemIdx);
     }

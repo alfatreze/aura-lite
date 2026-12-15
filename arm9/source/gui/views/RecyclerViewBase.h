@@ -15,9 +15,12 @@ public:
     virtual void SelectItem(int itemIdx, FocusManager& focusManager) { }
     virtual void SetSwipeLeftCallback(void (*callback)(int itemIndex, void* arg), void* arg) { }
     virtual void SetMaxRows(int maxRows) { (void)maxRows; }
+    virtual void SetReducedMotion(bool reducedMotion) { _reducedMotion = reducedMotion; }
+    bool IsReducedMotion() const { return _reducedMotion; }
     void SetShoulderPagingEnabled(bool enabled) { _shoulderPagingEnabled = enabled; }
 
 protected:
     SharedPtr<const RecyclerAdapter> _adapter;
     bool _shoulderPagingEnabled = true;
+    bool _reducedMotion = false;
 };

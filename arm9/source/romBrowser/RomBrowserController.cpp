@@ -206,14 +206,7 @@ void RomBrowserController::ApplyProfileToSettings(const aura::UserProfile& profi
     {
         AppSettingsGuard lock(_appSettingsService);
         auto& settings = _appSettingsService->GetAppSettings();
-        if (!profile.themeId.empty())
-            settings.theme = profile.themeId.c_str();
-        if (!profile.backdropFxId.empty())
-        {
-            settings.backdropFxId = profile.backdropFxId.c_str();
-            if (strcasecmp(profile.backdropFxId.c_str(), "calm") != 0)
-                settings.reducedMotion = false;
-        }
+        settings.ApplyProfileVisualOverrides(profile.themeId.c_str(), profile.backdropFxId.c_str());
         if (loadFavorites)
         {
             if (_profileService.HasProfileFavoritesFile(profile.uid8))

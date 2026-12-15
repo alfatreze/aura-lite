@@ -180,6 +180,15 @@ public:
         }
     }
 
+    void ApplyProfileVisualOverrides(const char* profileThemeId, const char* profileBackdropFxId)
+    {
+        if (profileThemeId && profileThemeId[0] != '\0')
+            theme = profileThemeId;
+        if (profileBackdropFxId && profileBackdropFxId[0] != '\0')
+            backdropFxId = profileBackdropFxId;
+        // Single authoritative reducedMotion preference is never cleared on profile switch/boot.
+    }
+
     const char* ResolveActiveThemeForHour(u8 rtcHour) const
     {
         if (!autoDayNight)

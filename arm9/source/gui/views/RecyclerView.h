@@ -103,6 +103,12 @@ public:
         _maxRows = maxRows;
     }
 
+    void SetReducedMotion(bool reducedMotion) override
+    {
+        RecyclerViewBase::SetReducedMotion(reducedMotion);
+        _kineticScroller.SetReducedMotion(reducedMotion);
+    }
+
 private:
     struct ViewPoolEntry
     {
