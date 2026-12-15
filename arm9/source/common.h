@@ -1,4 +1,5 @@
 #pragma once
+#ifndef AURA_COMMON_H_SHIMMED
 #include <nds/ndstypes.h>
 #include "fat/ff.h"
 
@@ -29,3 +30,4 @@ extern RandomGenerator* gRandomGenerator;
 #endif
 
 extern FATFS gFatFs;
+#endif

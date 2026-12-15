@@ -11,6 +11,7 @@ else
 endif
 
 export LIBTWL           ?= libs/libtwl
+AURA_CORE_DIR           ?= ../aura-core
 
 export WONDERFUL_TOOLCHAIN	?= /opt/wonderful
 ARM_NONE_EABI_PATH	?= $(WONDERFUL_TOOLCHAIN)/toolchain/gcc-arm-none-eabi/bin/
@@ -19,7 +20,7 @@ ARM_NONE_EABI_PATH	?= $(WONDERFUL_TOOLCHAIN)/toolchain/gcc-arm-none-eabi/bin/
 # -----------------
 
 SOURCEDIRS	:= arm9/source common
-INCLUDEDIRS	:= arm9/source common ../aura-core/include
+INCLUDEDIRS	:= arm9/source common $(AURA_CORE_DIR)/include
 GFXDIRS		:= arm9/gfx
 BINDIRS		:= arm9/data
 AUDIODIRS	:=

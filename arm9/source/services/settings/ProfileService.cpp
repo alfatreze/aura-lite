@@ -11,6 +11,11 @@
 #include "fat/AtomicFatFile.h"
 #include "fat/File.h"
 #include "fat/ff.h"
+#if defined(__NDS__)
+#include "fat/diskio.h"
+#else
+#include "host_fs.h"
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -104,6 +109,23 @@ namespace
         manifest.schemaVersion = aura::ProfilesManifest::kSchemaVersion;
         manifest.profiles.push_back(aura::DefaultOwnerProfile());
         manifest.activeUid = manifest.profiles[0].uid8;
+    }
+
+    bool hasProvenMediaDurability()
+    {
+#if defined(__NDS__)
+        // P0-08: DSi SD (pdrv == 1 / DEV_SD) verifies card detection and CMD13 status via CTRL_SYNC.
+        // DLDI (pdrv == 0 / DEV_FAT) lacks any hardware cache-flush / card-busy barrier in DISC_INTERFACE,
+        // so durability cannot be proven; refuse destructive source unlink on DLDI.
+        extern FATFS gFatFs;
+        if (gFatFs.fs_type == 0)
+            return false;
+        if (gFatFs.pdrv == 0)
+            return false;
+        return disk_ioctl(gFatFs.pdrv, CTRL_SYNC, nullptr) == RES_OK;
+#else
+        return !HostFs::MutableFaults().unprovenMediaDurability;
+#endif
     }
 }  // namespace
 
@@ -417,34 +439,53 @@ bool ProfileService::VerifyPinForProfile(std::string_view uid8, std::string_view
 bool ProfileService::HasProfileFavoritesFile(std::string_view uid8) const
 {
     std::string path = aura::ProfilePaths::FavoritesPath(aura::SanitizeProfileUid8(uid8));
-    AtomicFatFile::RecoverValidated(path.c_str(), validateFavoritesFile, nullptr);
-    FILINFO st{};
-    return f_stat(path.c_str(), &st) == FR_OK && (st.fattrib & AM_DIR) == 0;
+    if (AtomicFatFile::RecoverValidatedStatus(path.c_str(), validateFavoritesFile, nullptr) ==
+        AtomicFatFile::RecoverStatus::BlockedCorrupt)
+    {
+        return false;
+    }
+    return AtomicFatFile::ProbeFile(path.c_str()) == AtomicFatFile::FatProbeStatus::Regular;
+}
+
+ProfileFavoritesLoadStatus ProfileService::LoadProfileFavoritesDetailed(
+    std::string_view uid8,
+    std::vector<String<char, 256>>& outFavorites) const
+{
+    outFavorites.clear();
+    std::string path = aura::ProfilePaths::FavoritesPath(aura::SanitizeProfileUid8(uid8));
+    if (AtomicFatFile::RecoverValidatedStatus(path.c_str(), validateFavoritesFile, nullptr) ==
+        AtomicFatFile::RecoverStatus::BlockedCorrupt)
+    {
+        return ProfileFavoritesLoadStatus::CorruptOrIoError;
+    }
+
+    const AtomicFatFile::FatProbeStatus probe = AtomicFatFile::ProbeFile(path.c_str());
+    if (probe == AtomicFatFile::FatProbeStatus::Absent)
+        return ProfileFavoritesLoadStatus::Missing;
+    if (probe == AtomicFatFile::FatProbeStatus::Error)
+        return ProfileFavoritesLoadStatus::CorruptOrIoError;
+
+    std::string raw;
+    if (!readFatFileString(path.c_str(), raw))
+        return ProfileFavoritesLoadStatus::CorruptOrIoError;
+
+    std::vector<std::string> parsedKeys;
+    if (!aura::ParseProfileFavoritesJson(raw, parsedKeys))
+        return ProfileFavoritesLoadStatus::CorruptOrIoError;
+
+    outFavorites.reserve(parsedKeys.size());
+    for (const auto& k : parsedKeys)
+    {
+        outFavorites.emplace_back(k.c_str());
+    }
+    return ProfileFavoritesLoadStatus::Loaded;
 }
 
 bool ProfileService::LoadProfileFavorites(
     std::string_view uid8,
     std::vector<String<char, 256>>& outFavorites) const
 {
-    outFavorites.clear();
-    std::string path = aura::ProfilePaths::FavoritesPath(aura::SanitizeProfileUid8(uid8));
-    AtomicFatFile::RecoverValidated(path.c_str(), validateFavoritesFile, nullptr);
-
-    std::string raw;
-    if (!readFatFileString(path.c_str(), raw))
-        return false;
-
-    std::vector<std::string> parsedKeys;
-    if (!aura::ParseProfileFavoritesJson(raw, parsedKeys))
-        return false;
-
-    for (const auto& k : parsedKeys)
-    {
-        if (outFavorites.size() >= 64)
-            break;
-        outFavorites.emplace_back(k.c_str());
-    }
-    return true;
+    return LoadProfileFavoritesDetailed(uid8, outFavorites) == ProfileFavoritesLoadStatus::Loaded;
 }
 
 bool ProfileService::SaveProfileFavorites(
@@ -464,6 +505,75 @@ bool ProfileService::SaveProfileFavorites(
     }
 
     const std::string out = aura::SerializeProfileFavoritesJson(cleanUid, keys);
+    return AtomicFatFile::WriteValidated(
+        path.c_str(),
+        out.data(),
+        static_cast<u32>(out.size()),
+        validateFavoritesFile,
+        nullptr);
+}
+
+bool ProfileService::SaveProfileFavoritesMerged(
+    std::string_view uid8,
+    const std::vector<String<char, 256>>& favorites,
+    const std::vector<String<char, 256>>& removedKeys) const
+{
+    const std::string cleanUid = aura::SanitizeProfileUid8(uid8);
+    const std::string path = aura::ProfilePaths::FavoritesPath(cleanUid);
+
+    if (AtomicFatFile::RecoverValidatedStatus(path.c_str(), validateFavoritesFile, nullptr) ==
+        AtomicFatFile::RecoverStatus::BlockedCorrupt)
+    {
+        return false;
+    }
+
+    const AtomicFatFile::FatProbeStatus probe = AtomicFatFile::ProbeFile(path.c_str());
+    if (probe == AtomicFatFile::FatProbeStatus::Error)
+        return false;
+
+    std::vector<std::string> mergedKeys;
+    mergedKeys.reserve(favorites.size());
+    for (const auto& fav : favorites)
+    {
+        const char* s = fav.GetString();
+        if (s && s[0] != '\0' &&
+            std::find(mergedKeys.begin(), mergedKeys.end(), s) == mergedKeys.end())
+        {
+            mergedKeys.emplace_back(s);
+        }
+    }
+
+    if (probe == AtomicFatFile::FatProbeStatus::Regular)
+    {
+        std::string raw;
+        std::vector<std::string> existingKeys;
+        if (!readFatFileString(path.c_str(), raw) ||
+            !aura::ParseProfileFavoritesJson(raw, existingKeys))
+        {
+            return false;
+        }
+
+        for (const auto& existing : existingKeys)
+        {
+            if (existing.empty())
+                continue;
+            bool explicitlyRemoved = false;
+            for (const auto& rem : removedKeys)
+            {
+                if (existing == rem.GetString())
+                {
+                    explicitlyRemoved = true;
+                    break;
+                }
+            }
+            if (explicitlyRemoved)
+                continue;
+            if (std::find(mergedKeys.begin(), mergedKeys.end(), existing) == mergedKeys.end())
+                mergedKeys.push_back(existing);
+        }
+    }
+
+    const std::string out = aura::SerializeProfileFavoritesJson(cleanUid, mergedKeys);
     return AtomicFatFile::WriteValidated(
         path.c_str(),
         out.data(),
@@ -506,8 +616,8 @@ MoveSaveOutcome ProfileService::CopyOrMoveDsSaveDetailed(
     const bool fromIsOwner = IsOwnerUid(fromUid);
     const bool toIsOwner = IsOwnerUid(toUid);
 
-    char srcPath[260]{};
-    char dstPath[260]{};
+    char srcPath[AURA_MAX_SAVE_PATH]{};
+    char dstPath[AURA_MAX_SAVE_PATH]{};
     if (!aura_resolve_ds_slot_save_path(fromIsOwner, fromUid, gameCode, romPath, saveSlot, srcPath, sizeof(srcPath)))
         return sLastMoveResult;
     if (!aura_resolve_ds_slot_save_path(toIsOwner, toUid, gameCode, romPath, saveSlot, dstPath, sizeof(dstPath)))
@@ -519,14 +629,21 @@ MoveSaveOutcome ProfileService::CopyOrMoveDsSaveDetailed(
         return sLastMoveResult;
     }
 
+    if (AtomicFatFile::ProbeFile(srcPath) != AtomicFatFile::FatProbeStatus::Regular)
+        return sLastMoveResult;
+
     u32 srcSize = 0;
     u64 srcHash = 0;
     if (!AtomicFatFile::ComputeFileSizeAndFnv1a64(srcPath, srcSize, srcHash))
         return sLastMoveResult;
 
-    // Preserve any differing pre-existing destination save as <dst>.prev.sav before replacing.
-    FILINFO dstSt{};
-    if (f_stat(dstPath, &dstSt) == FR_OK && (dstSt.fattrib & AM_DIR) == 0)
+    // R2-03: Distinguish confirmed FR_NO_FILE from transient f_stat errors before skipping
+    // archival, and allocate monotonic unique .prev_<n>.sav generations instead of overwriting.
+    const AtomicFatFile::FatProbeStatus dstProbe = AtomicFatFile::ProbeFile(dstPath);
+    if (dstProbe == AtomicFatFile::FatProbeStatus::Error)
+        return sLastMoveResult;
+
+    if (dstProbe == AtomicFatFile::FatProbeStatus::Regular)
     {
         u32 dstSize = 0;
         u64 dstHash = 0;
@@ -534,9 +651,11 @@ MoveSaveOutcome ProfileService::CopyOrMoveDsSaveDetailed(
         if (!dstHasHash || dstSize != srcSize || dstHash != srcHash)
         {
             char prevPath[304]{};
-            const int prevLen = mini_snprintf(prevPath, sizeof(prevPath), "%s.prev.sav", dstPath);
-            if (prevLen <= 0 || prevLen >= static_cast<int>(sizeof(prevPath)))
+            if (AtomicFatFile::AllocateNextPrevGenerationPath(dstPath, prevPath, sizeof(prevPath)) !=
+                AtomicFatFile::PrevGenAllocStatus::Allocated)
+            {
                 return sLastMoveResult;
+            }
             if (!AtomicFatFile::CopyAndVerify(dstPath, prevPath))
                 return sLastMoveResult;
         }
@@ -554,6 +673,13 @@ MoveSaveOutcome ProfileService::CopyOrMoveDsSaveDetailed(
 
     if (!AtomicFatFile::ValidateFileSizeAndFnv1a64(dstPath, srcSize, srcHash))
         return sLastMoveResult;
+
+    // P0-08: Refuse destructive source unlink when hardware media durability is unproven (e.g., DLDI).
+    if (!hasProvenMediaDurability())
+    {
+        sLastMoveResult = MoveSaveOutcome::MovedSourceRetained;
+        return sLastMoveResult;
+    }
 
     sLastMoveResult = (f_unlink(srcPath) == FR_OK)
         ? MoveSaveOutcome::Moved

@@ -190,6 +190,15 @@ u32 pico_SDMMC_getCid(const u8 devNum, u32 cidOut[4]);
 u32 pico_SDMMC_getSectors(const u8 devNum);
 
 /**
+ * @brief      Verifies card presence, initialization state, and real R1 card status via CMD13.
+ *
+ * @param[in]  devNum  The device to synchronize.
+ *
+ * @return     Returns SDMMC_ERR_NONE when card is present, initialized, and ready for data.
+ */
+u32 pico_SDMMC_sync(const u8 devNum);
+
+/**
  * @brief      Reads one or more sectors from a (e)MMC/SD card device.
  *
  * @param[in]  devNum  The device.

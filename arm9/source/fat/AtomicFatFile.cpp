@@ -13,7 +13,7 @@ namespace
     constexpr u64 kFnv1a64Offset = 14695981039346656037ULL;
     constexpr u64 kFnv1a64Prime = 1099511628211ULL;
     constexpr u32 kIoChunkBytes = 4096u;
-    constexpr size_t kPathBufSize = 304;
+    constexpr size_t kPathBufSize = 320;
 
     u64 updateFnv1a64(u64 hash, const u8* data, u32 len)
     {
@@ -27,10 +27,7 @@ namespace
 
     bool isRegularFile(const char* path)
     {
-        if (!path || path[0] == '\0')
-            return false;
-        FILINFO st{};
-        return f_stat(path, &st) == FR_OK && (st.fattrib & AM_DIR) == 0;
+        return AtomicFatFile::ProbeFile(path) == AtomicFatFile::FatProbeStatus::Regular;
     }
 
     bool buildSidecarPath(const char* basePath, const char* suffix, char* outPath, size_t outSize)
@@ -83,6 +80,47 @@ namespace
 
 namespace AtomicFatFile
 {
+    FatProbeStatus ProbeFile(const char* path)
+    {
+        if (!path || path[0] == '\0')
+            return FatProbeStatus::Error;
+        FILINFO st{};
+        const FRESULT fr = f_stat(path, &st);
+        if (fr == FR_OK)
+            return ((st.fattrib & AM_DIR) == 0) ? FatProbeStatus::Regular : FatProbeStatus::Error;
+        if (fr == FR_NO_FILE || fr == FR_NO_PATH)
+            return FatProbeStatus::Absent;
+        return FatProbeStatus::Error;
+    }
+
+    PrevGenAllocStatus AllocateNextPrevGenerationPath(
+        const char* basePath,
+        char* outPrevPath,
+        size_t outSize)
+    {
+        if (!basePath || basePath[0] == '\0' || !outPrevPath || outSize == 0)
+            return PrevGenAllocStatus::PathTooLong;
+
+        for (u32 gen = 1; gen < 100000u; ++gen)
+        {
+            const int n = mini_snprintf(
+                outPrevPath,
+                static_cast<unsigned int>(outSize),
+                "%s.prev_%u.sav",
+                basePath,
+                static_cast<unsigned int>(gen));
+            if (n <= 0 || static_cast<size_t>(n) >= outSize)
+                return PrevGenAllocStatus::PathTooLong;
+
+            const FatProbeStatus probe = ProbeFile(outPrevPath);
+            if (probe == FatProbeStatus::Absent)
+                return PrevGenAllocStatus::Allocated;
+            if (probe == FatProbeStatus::Error)
+                return PrevGenAllocStatus::IoError;
+        }
+        return PrevGenAllocStatus::IoError;
+    }
+
     void EnsureParentDirectories(const char* filePath)
     {
         if (!filePath || filePath[0] == '\0')
@@ -178,10 +216,10 @@ namespace AtomicFatFile
         return actualSize == expectedSize && actualHash == expectedHash;
     }
 
-    bool RecoverValidated(const char* dstPath, FatFileValidator validator, void* ctx)
+    RecoverStatus RecoverValidatedStatus(const char* dstPath, FatFileValidator validator, void* ctx)
     {
         if (!dstPath || dstPath[0] == '\0')
-            return false;
+            return RecoverStatus::BlockedCorrupt;
 
         FatFileValidator effectiveValidator = validator ? validator : validateNonEmptyFile;
 
@@ -190,12 +228,22 @@ namespace AtomicFatFile
         if (!buildSidecarPath(dstPath, ".part", partPath, sizeof(partPath)) ||
             !buildSidecarPath(dstPath, ".bak", bakPath, sizeof(bakPath)))
         {
-            return false;
+            return RecoverStatus::BlockedCorrupt;
         }
 
-        const bool dstExists = isRegularFile(dstPath);
-        const bool bakExists = isRegularFile(bakPath);
-        const bool partExists = isRegularFile(partPath);
+        const FatProbeStatus dstProbe = ProbeFile(dstPath);
+        const FatProbeStatus bakProbe = ProbeFile(bakPath);
+        const FatProbeStatus partProbe = ProbeFile(partPath);
+        if (dstProbe == FatProbeStatus::Error ||
+            bakProbe == FatProbeStatus::Error ||
+            partProbe == FatProbeStatus::Error)
+        {
+            return RecoverStatus::BlockedCorrupt;
+        }
+
+        const bool dstExists = (dstProbe == FatProbeStatus::Regular);
+        const bool bakExists = (bakProbe == FatProbeStatus::Regular);
+        const bool partExists = (partProbe == FatProbeStatus::Regular);
 
         const bool dstValid = dstExists && effectiveValidator(dstPath, ctx);
         if (dstValid)
@@ -204,38 +252,53 @@ namespace AtomicFatFile
                 f_unlink(partPath);
             if (bakExists)
                 f_unlink(bakPath);
-            return true;
+            return RecoverStatus::Clean;
         }
 
         const bool bakValid = bakExists && effectiveValidator(bakPath, ctx);
         if (bakValid)
         {
             if (dstExists && f_unlink(dstPath) != FR_OK)
-                return false;
+                return RecoverStatus::BlockedCorrupt;
             if (f_rename(bakPath, dstPath) != FR_OK)
-                return false;
+                return RecoverStatus::BlockedCorrupt;
             if (!effectiveValidator(dstPath, ctx))
-                return false;
+                return RecoverStatus::BlockedCorrupt;
             if (partExists)
                 f_unlink(partPath);
-            return true;
+            return RecoverStatus::RestoredBak;
         }
 
         const bool partValid = partExists && effectiveValidator(partPath, ctx);
         if (partValid)
         {
             if (dstExists && f_unlink(dstPath) != FR_OK)
-                return false;
+                return RecoverStatus::BlockedCorrupt;
             if (f_rename(partPath, dstPath) != FR_OK)
-                return false;
+                return RecoverStatus::BlockedCorrupt;
             if (!effectiveValidator(dstPath, ctx))
-                return false;
+                return RecoverStatus::BlockedCorrupt;
             if (bakExists)
                 f_unlink(bakPath);
-            return true;
+            return RecoverStatus::PromotedPart;
         }
 
-        // Neither current, .bak, nor .part passed validation: preserve all evidence.
+        if (dstExists || bakExists || partExists)
+        {
+            // Neither current, .bak, nor .part passed validation: preserve all evidence.
+            return RecoverStatus::BlockedCorrupt;
+        }
+
+        return RecoverStatus::Clean;
+    }
+
+    bool RecoverValidated(const char* dstPath, FatFileValidator validator, void* ctx)
+    {
+        const RecoverStatus st = RecoverValidatedStatus(dstPath, validator, ctx);
+        if (st == RecoverStatus::RestoredBak || st == RecoverStatus::PromotedPart)
+            return true;
+        if (st == RecoverStatus::Clean)
+            return ProbeFile(dstPath) == FatProbeStatus::Regular;
         return false;
     }
 
@@ -243,7 +306,9 @@ namespace AtomicFatFile
         const char* partPath,
         const char* dstPath,
         FatFileValidator validator,
-        void* ctx)
+        void* ctx,
+        FatFileValidator genValidator,
+        void* genCtx)
     {
         if (!partPath || partPath[0] == '\0' || !dstPath || dstPath[0] == '\0')
             return false;
@@ -256,28 +321,40 @@ namespace AtomicFatFile
         }
 
         FatFileValidator effectiveValidator = validator ? validator : validateNonEmptyFile;
-        if (!isRegularFile(partPath) || !effectiveValidator(partPath, ctx))
+        if (ProbeFile(partPath) != FatProbeStatus::Regular || !effectiveValidator(partPath, ctx))
         {
             f_unlink(partPath);
             return false;
         }
 
-        const bool hadOrig = isRegularFile(dstPath);
-        const bool bakAlreadyExists = isRegularFile(bakPath);
-        bool keepExistingBak = false;
+        const FatProbeStatus dstProbe = ProbeFile(dstPath);
+        const FatProbeStatus bakProbe = ProbeFile(bakPath);
+        if (dstProbe == FatProbeStatus::Error || bakProbe == FatProbeStatus::Error)
+        {
+            f_unlink(partPath);
+            return false;
+        }
+
+        const bool hadOrig = (dstProbe == FatProbeStatus::Regular);
+        const bool bakAlreadyExists = (bakProbe == FatProbeStatus::Regular);
+        FatFileValidator oldCheck = genValidator ? genValidator : validateNonEmptyFile;
+        bool movedDstToBak = false;
+        bool keptPreexistingBak = false;
 
         if (hadOrig)
         {
             if (bakAlreadyExists)
             {
-                if (!effectiveValidator(dstPath, ctx) && effectiveValidator(bakPath, ctx))
+                if (!oldCheck(dstPath, genCtx) && oldCheck(bakPath, genCtx))
                 {
+                    // Preserve valid pre-existing .bak instead of clobbering it with corrupt dst,
+                    // and never unlink .bak until the new successor is promoted and verified.
                     if (f_unlink(dstPath) != FR_OK)
                     {
                         f_unlink(partPath);
                         return false;
                     }
-                    keepExistingBak = true;
+                    keptPreexistingBak = true;
                 }
                 else
                 {
@@ -286,24 +363,37 @@ namespace AtomicFatFile
                         f_unlink(partPath);
                         return false;
                     }
+                    if (f_rename(dstPath, bakPath) != FR_OK)
+                    {
+                        f_unlink(partPath);
+                        return false;
+                    }
+                    movedDstToBak = true;
                 }
             }
-
-            if (!keepExistingBak)
+            else
             {
                 if (f_rename(dstPath, bakPath) != FR_OK)
                 {
                     f_unlink(partPath);
                     return false;
                 }
+                movedDstToBak = true;
             }
         }
+        else if (bakAlreadyExists)
+        {
+            // Never unlink a pre-existing valid .bak until part -> dst succeeds and verifies.
+            keptPreexistingBak = true;
+        }
 
-        const bool hasBackup = hadOrig || keepExistingBak;
         if (f_rename(partPath, dstPath) != FR_OK)
         {
-            if (hasBackup && !isRegularFile(dstPath) && isRegularFile(bakPath))
+            if (movedDstToBak && ProbeFile(dstPath) == FatProbeStatus::Absent &&
+                ProbeFile(bakPath) == FatProbeStatus::Regular)
+            {
                 f_rename(bakPath, dstPath);
+            }
             f_unlink(partPath);
             return false;
         }
@@ -312,12 +402,12 @@ namespace AtomicFatFile
         if (!effectiveValidator(dstPath, ctx))
         {
             f_unlink(dstPath);
-            if (hasBackup && isRegularFile(bakPath))
+            if (movedDstToBak && ProbeFile(bakPath) == FatProbeStatus::Regular)
                 f_rename(bakPath, dstPath);
             return false;
         }
 
-        if (hasBackup || bakAlreadyExists)
+        if ((movedDstToBak || keptPreexistingBak) && ProbeFile(bakPath) == FatProbeStatus::Regular)
             f_unlink(bakPath);
         return true;
     }
@@ -378,7 +468,13 @@ namespace AtomicFatFile
             extraValidator,
             extraCtx
         };
-        return CommitValidatedPartWithBackup(partPath, dstPath, validateExpectedHashAndExtra, &verifyCtx);
+        return CommitValidatedPartWithBackup(
+            partPath,
+            dstPath,
+            validateExpectedHashAndExtra,
+            &verifyCtx,
+            extraValidator,
+            extraCtx);
     }
 
     bool CopyAndVerify(const char* srcPath, const char* dstPath)
@@ -447,6 +543,12 @@ namespace AtomicFatFile
             nullptr,
             nullptr
         };
-        return CommitValidatedPartWithBackup(partPath, dstPath, validateExpectedHashAndExtra, &verifyCtx);
+        return CommitValidatedPartWithBackup(
+            partPath,
+            dstPath,
+            validateExpectedHashAndExtra,
+            &verifyCtx,
+            nullptr,
+            nullptr);
     }
 }

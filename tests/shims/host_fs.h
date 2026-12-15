@@ -12,12 +12,17 @@ namespace HostFs
         const char* failSyncContains = nullptr;
         const char* failUnlinkContains = nullptr;
         const char* failRenameContains = nullptr;
+        const char* failStatContains = nullptr;
         const char* corruptReadExactPath = nullptr;
+        int failStatRemaining = -1;
+        int failReadRemaining = -1;
+        bool unprovenMediaDurability = false;
         FRESULT writeError = FR_DISK_ERR;
         FRESULT readError = FR_DISK_ERR;
         FRESULT syncError = FR_DISK_ERR;
         FRESULT unlinkError = FR_DENIED;
         FRESULT renameError = FR_DISK_ERR;
+        FRESULT statError = FR_DISK_ERR;
     };
 
     void SetRoot(const std::string& rootPath);

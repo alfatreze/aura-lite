@@ -49,5 +49,10 @@ int main(int argc, char** argv)
 
     std::filesystem::remove_all(tempRoot, ec);
     printf("\nSummary: %d passed, %d failed (total %d)\n", passed, failed, total);
+    if (total == 0)
+    {
+        printf("ERROR: No tests matched filter '%s'\n", filter.c_str());
+        return 1;
+    }
     return failed == 0 ? 0 : 1;
 }

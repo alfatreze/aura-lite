@@ -26,6 +26,13 @@ static int8_t sGameLanguage = -1;
 static bool sEnhancedExitEnable = false;
 static u16 sExitComboKeys = 0;
 
+static u8* sStagedLoader9 = nullptr;
+static u32 sStagedLoader9Size = 0;
+static u32 sStagedLoader9Padded = 0;
+static u8* sStagedLoader7 = nullptr;
+static u32 sStagedLoader7Size = 0;
+static u32 sStagedLoader7Padded = 0;
+
 pload_params_t* pload_getLoadParams()
 {
     return &sLoadParams;
@@ -118,8 +125,28 @@ static bool readPaddedLoaderBinary(
     return true;
 }
 
+bool pload_hasStagedBinaries()
+{
+    return sStagedLoader9 != nullptr && sStagedLoader7 != nullptr &&
+           sStagedLoader9Size > 0 && sStagedLoader7Size > 0;
+}
+
+void pload_releaseStagedBinaries()
+{
+    delete[] sStagedLoader9;
+    delete[] sStagedLoader7;
+    sStagedLoader9 = nullptr;
+    sStagedLoader9Size = 0;
+    sStagedLoader9Padded = 0;
+    sStagedLoader7 = nullptr;
+    sStagedLoader7Size = 0;
+    sStagedLoader7Padded = 0;
+}
+
 bool pload_validateBinaries(char* outError, size_t outErrorLen)
 {
+    pload_releaseStagedBinaries();
+
     u8* buf9 = nullptr;
     u8* buf7 = nullptr;
     u32 sz9 = 0, padded9 = 0;
@@ -140,44 +167,52 @@ bool pload_validateBinaries(char* outError, size_t outErrorLen)
         return false;
     }
 
-    const bool ok = pload_validate_images(buf9, sz9, buf7, sz7, nullptr, outError, outErrorLen);
-    delete[] buf9;
-    delete[] buf7;
-    return ok;
+    if (!pload_validate_images(buf9, sz9, buf7, sz7, nullptr, outError, outErrorLen))
+    {
+        delete[] buf9;
+        delete[] buf7;
+        return false;
+    }
+
+    sStagedLoader9 = buf9;
+    sStagedLoader9Size = sz9;
+    sStagedLoader9Padded = padded9;
+    sStagedLoader7 = buf7;
+    sStagedLoader7Size = sz7;
+    sStagedLoader7Padded = padded7;
+    return true;
 }
 
 bool pload_start(char* outError, size_t outErrorLen)
 {
-    // [N5] Validate & read both binaries BEFORE blanking screens, touching VRAM, or disabling IRQs.
-    u8* picoLoader9 = nullptr;
-    u8* picoLoader7 = nullptr;
-    u32 picoLoader9Size = 0, padded9 = 0;
-    u32 picoLoader7Size = 0, padded7 = 0;
-
-    if (!readPaddedLoaderBinary(
-            PICO_LOADER_9_PATH, PLOAD_MIN_ARM9_SIZE, PLOAD_MAX_ARM9_SIZE,
-            picoLoader9, picoLoader9Size, padded9, outError, outErrorLen))
+    // P1-06: Reuse the single validated owned ARM9/ARM7 buffer pair staged before video teardown
+    // rather than re-reading and re-allocating 3x after display blanking.
+    if (!pload_hasStagedBinaries() && !pload_validateBinaries(outError, outErrorLen))
     {
-        return false;
-    }
-
-    if (!readPaddedLoaderBinary(
-            PICO_LOADER_7_PATH, static_cast<u32>(offsetof(pload_header7_t, v2)), PLOAD_MAX_ARM7_SIZE,
-            picoLoader7, picoLoader7Size, padded7, outError, outErrorLen))
-    {
-        delete[] picoLoader9;
         return false;
     }
 
     if (!pload_validate_images(
-            picoLoader9, picoLoader9Size,
-            picoLoader7, picoLoader7Size,
+            sStagedLoader9, sStagedLoader9Size,
+            sStagedLoader7, sStagedLoader7Size,
             nullptr, outError, outErrorLen))
     {
-        delete[] picoLoader9;
-        delete[] picoLoader7;
+        pload_releaseStagedBinaries();
         return false;
     }
+
+    u8* picoLoader9 = sStagedLoader9;
+    const u32 picoLoader9Size = sStagedLoader9Size;
+    const u32 padded9 = sStagedLoader9Padded;
+    u8* picoLoader7 = sStagedLoader7;
+    const u32 picoLoader7Size = sStagedLoader7Size;
+    const u32 padded7 = sStagedLoader7Padded;
+    sStagedLoader9 = nullptr;
+    sStagedLoader9Size = 0;
+    sStagedLoader9Padded = 0;
+    sStagedLoader7 = nullptr;
+    sStagedLoader7Size = 0;
+    sStagedLoader7Padded = 0;
 
     // Stage header fields in cached RAM before flushing and DMA'ing to VRAM-C/D,
     // avoiding 8-bit VRAM writes and preserving apiVersion / PLE1 safety guards.

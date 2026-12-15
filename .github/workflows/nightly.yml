@@ -10,23 +10,56 @@ on:
       - 'README.md'
   workflow_dispatch:
 
+env:
+  AURA_CORE_REPO: ${{ vars.AURA_CORE_REPO || format('{0}/aura-core', github.repository_owner) }}
+  AURA_CORE_REF: ${{ vars.AURA_CORE_REF || 'main' }}
+
 jobs:
+  host_tests:
+    runs-on: ubuntu-latest
+    name: Host Unit Tests
+    steps:
+      - name: Checkout aura-lite
+        uses: actions/checkout@v4
+        with:
+          path: aura-lite
+      - name: Checkout matching aura-core
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.AURA_CORE_REPO }}
+          ref: ${{ env.AURA_CORE_REF }}
+          path: aura-core
+      - name: Run host unit tests
+        run: |
+          make -C aura-lite/tests CXX=g++ AURA_CORE_DIR=../../aura-core clean test
+
   pico_launcher:
+    needs: host_tests
     runs-on: ubuntu-latest
     container: skylyrac/blocksds:slim-v1.16.0
     name: Build Pico Launcher
     steps:
-      - name: Checkout repo
+      - name: Checkout aura-lite
         uses: actions/checkout@v4
         with:
+          path: aura-lite
           submodules: true
+      - name: Checkout matching aura-core
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.AURA_CORE_REPO }}
+          ref: ${{ env.AURA_CORE_REF }}
+          path: aura-core
+      - name: Verify aura-core dependency
+        run: |
+          test -f aura-core/include/aura/aura_atomic_fs.h
       - name: Run build script
         run: |
-          make
+          make -C aura-lite AURA_CORE_DIR=../aura-core clean all
       - name: Publish build to GH Actions
         uses: actions/upload-artifact@v4
         with:
           path: |
-            _pico/
-            LAUNCHER.nds
+            aura-lite/_pico/
+            aura-lite/LAUNCHER.nds
           name: Pico_Launcher

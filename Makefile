@@ -13,6 +13,7 @@ endif
 export BLOCKSDS
 export BLOCKSDSEXT
 export LIBTWL           ?= libs/libtwl
+export AURA_CORE_DIR    ?= ../aura-core
 
 # User config
 # ===========
@@ -117,7 +118,7 @@ dldipatch: $(ROM)
 		$(BLOCKSDS)/sys/dldi_r4/r4tf.dldi $(ROM)
 
 test:
-	$(V)$(MAKE) -f tests/Makefile run --no-print-directory
+	$(V)$(MAKE) -C tests test --no-print-directory
 
 emu: $(ROM)
 	./tests/run_emulator.sh

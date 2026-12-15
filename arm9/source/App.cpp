@@ -282,7 +282,8 @@ void App::Run()
         const bool hasPlayFrames = aura_parse_playframes_arg(sBootArgc, sBootArgv, &playFrames);
         sBootArgc = 0;
         sBootArgv = nullptr;
-        RestoreNdsBootstrapIniTx();
+        if (RestoreNdsBootstrapIniTx() == NdsBootstrapRestoreStatus::FailedPreserveEvidence)
+            LOG_WARNING("nds-bootstrap.ini recovery blocked; preserving evidence\n");
         ConsumeLaunchStateAndCreditPlaytime(hasPlayFrames ? playFrames : 0u);
     }
 

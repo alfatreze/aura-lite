@@ -56,7 +56,6 @@ void DsiSdIpcService::WriteSectors(const dsisd_ipc_cmd_t* cmd) const
 void DsiSdIpcService::Sync(const dsisd_ipc_cmd_t* cmd) const
 {
     (void)cmd;
-    SdmmcInfo info{};
-    u32 err = pico_SDMMC_getDevInfo(SDMMC_DEV_CARD, &info);
+    u32 err = pico_SDMMC_sync(SDMMC_DEV_CARD);
     SendResponseMessage(err);
 }

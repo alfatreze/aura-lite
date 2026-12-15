@@ -5,17 +5,19 @@ using melondsds_libretro.dylib via ctypes (zero external Python dependencies).
 """
 import argparse
 import ctypes
+import hashlib
 import json
 import os
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LUMEN_ROOT = os.path.join(os.path.dirname(ROOT), "lumen")
-CORE_PATH = os.path.join(ROOT, "tools", "libretro", "melondsds_libretro.dylib")
+LUMEN_ROOT = os.environ.get("AURA_LUMEN_ROOT", os.path.join(os.path.dirname(ROOT), "lumen"))
+CORE_PATH = os.environ.get("MELONDS_LIBRETRO_PATH", os.path.join(ROOT, "tools", "libretro", "melondsds_libretro.dylib"))
 
 # Libretro constants
 RETRO_ENVIRONMENT_SET_PIXEL_FORMAT = 10
@@ -145,6 +147,8 @@ class HeadlessMelonDS:
         self.last_w = 0
         self.last_h = 0
         self.buttons_mask = 0
+        self.frame_count = 0
+        self.last_saved_digest = None
 
         self.vars = {
             b"melonds_boot_mode": b"direct",
@@ -165,6 +169,8 @@ class HeadlessMelonDS:
         }
         self._var_refs = [v for v in self.vars.values()]
 
+        if not os.path.isfile(CORE_PATH):
+            raise RuntimeError(f"libretro core not found at {CORE_PATH}")
         self.lib = ctypes.CDLL(CORE_PATH)
         self._bind_callbacks()
 
@@ -234,6 +240,7 @@ class HeadlessMelonDS:
             self.last_rgb = bytes(rgb)
             self.last_w = width
             self.last_h = height
+            self.frame_count += 1
 
         def audio_s_cb(l: int, r: int):
             pass
@@ -304,13 +311,35 @@ class HeadlessMelonDS:
         self.run_frames(hold, buttons)
         self.run_frames(settle, ())
 
-    def save_png(self, out_path: str):
+    def save_png(self, out_path: str, expect_changed: bool = False):
         os.makedirs(os.path.dirname(out_path), exist_ok=True)
-        if not self.last_rgb:
+        if not self.last_rgb or self.frame_count == 0:
             raise RuntimeError("No video frame captured")
+        if self.last_w != 256 or self.last_h != 384:
+            raise RuntimeError(f"Unexpected DS frame dimensions {self.last_w}x{self.last_h}")
+
+        # Semantic check: reject flat single-color / blank black or white frames on either screen
+        half = len(self.last_rgb) // 2
+        for screen_name, slice_bytes in (("top", self.last_rgb[:half]), ("bottom", self.last_rgb[half:])):
+            sampled_colors = set()
+            step = max(3, (len(slice_bytes) // 3 // 2048) * 3)
+            for off in range(0, len(slice_bytes) - 2, step):
+                sampled_colors.add(slice_bytes[off:off + 3])
+                if len(sampled_colors) >= 4:
+                    break
+            if len(sampled_colors) < 2:
+                raise RuntimeError(f"Semantic check failed for {out_path}: {screen_name} screen is flat/blank")
+
+        digest = hashlib.sha256(self.last_rgb).hexdigest()
+        if expect_changed and self.last_saved_digest is not None and digest == self.last_saved_digest:
+            raise RuntimeError(f"Semantic check failed for {out_path}: frame did not change after navigation")
+
         png = encode_png_rgb(self.last_rgb, self.last_w, self.last_h, scale=2)
+        if not png.startswith(b"\x89PNG\r\n\x1a\n") or len(png) < 128:
+            raise RuntimeError(f"Encoded PNG invalid for {out_path}")
         with open(out_path, "wb") as f:
             f.write(png)
+        self.last_saved_digest = digest
         print(f"Captured {out_path} ({self.last_w * 2}x{self.last_h * 2})")
 
     def close(self):
@@ -319,7 +348,12 @@ class HeadlessMelonDS:
 
 
 def make_fat_img(src_dir: str, img_path: str, size_sectors: int = 32768):
-    mkfatimg = "/opt/wonderful/thirdparty/blocksds/core/tools/mkfatimg/mkfatimg"
+    blocksds = os.environ.get("BLOCKSDS", "/opt/wonderful/thirdparty/blocksds/core")
+    mkfatimg = os.path.join(blocksds, "tools", "mkfatimg", "mkfatimg")
+    if not os.path.isfile(mkfatimg):
+        mkfatimg = shutil.which("mkfatimg") or mkfatimg
+    if not os.path.isfile(mkfatimg):
+        raise RuntimeError(f"mkfatimg not found at {mkfatimg}")
     subprocess.check_call([mkfatimg, "-t", src_dir, img_path, str(size_sectors)], stdout=subprocess.DEVNULL)
 
 
@@ -636,30 +670,30 @@ def capture_sakura_screenshots():
 
             # 05-game-drawer (Y on Electroplankton)
             emu.tap(BTN_Y, settle=26)
-            emu.save_png(os.path.join(out_dir, "05-game-drawer.png"))
+            emu.save_png(os.path.join(out_dir, "05-game-drawer.png"), expect_changed=True)
 
             # 17-drawer-details (Row 7: Details & File › DOWN x7 + A)
             for _ in range(7):
                 emu.tap(BTN_DOWN, settle=8)
             emu.tap(BTN_A, settle=20)
-            emu.save_png(os.path.join(out_dir, "17-drawer-details.png"))
+            emu.save_png(os.path.join(out_dir, "17-drawer-details.png"), expect_changed=True)
             emu.tap(BTN_B, settle=18)  # B returns from Details -> Main Drawer page (Row 0 Play focused)
 
             # 06-cheats-manager (Row 2: DOWN x2 -> Cheats, then A)
             emu.tap(BTN_DOWN, settle=10)
             emu.tap(BTN_DOWN, settle=10)
             emu.tap(BTN_A, settle=32)
-            emu.save_png(os.path.join(out_dir, "06-cheats-manager.png"))
+            emu.save_png(os.path.join(out_dir, "06-cheats-manager.png"), expect_changed=True)
             emu.tap(BTN_B, settle=24)
 
             # 07-display-settings (START)
             emu.tap(BTN_START, settle=26)
-            emu.save_png(os.path.join(out_dir, "07-display-settings.png"))
+            emu.save_png(os.path.join(out_dir, "07-display-settings.png"), expect_changed=True)
             emu.tap(BTN_B, settle=24)
 
             # 08-search-keyboard (L + SELECT)
             emu.tap(BTN_L, BTN_SELECT, hold=5, settle=24)
-            emu.save_png(os.path.join(out_dir, "08-search-keyboard.png"))
+            emu.save_png(os.path.join(out_dir, "08-search-keyboard.png"), expect_changed=True)
             emu.tap(BTN_B, settle=24)
 
             # 04-coverflow (1st SELECT -> CoverFlow; move right x3 to Electroplankton)
@@ -667,14 +701,14 @@ def capture_sakura_screenshots():
             emu.tap(BTN_RIGHT, settle=16)
             emu.tap(BTN_RIGHT, settle=16)
             emu.tap(BTN_RIGHT, settle=64)
-            emu.save_png(os.path.join(out_dir, "04-coverflow.png"))
+            emu.save_png(os.path.join(out_dir, "04-coverflow.png"), expect_changed=True)
 
             # 03-banner-list (2nd SELECT -> BannerList; move down x3 to Electroplankton)
             emu.tap(BTN_SELECT, settle=36)
             emu.tap(BTN_DOWN, settle=14)
             emu.tap(BTN_DOWN, settle=14)
             emu.tap(BTN_DOWN, settle=50)
-            emu.save_png(os.path.join(out_dir, "03-banner-list.png"))
+            emu.save_png(os.path.join(out_dir, "03-banner-list.png"), expect_changed=True)
 
             # Return to HorizontalIconGrid (SELECT x2)
             emu.tap(BTN_SELECT, settle=18)
@@ -776,4 +810,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(1)

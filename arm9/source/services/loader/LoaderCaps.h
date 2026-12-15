@@ -57,6 +57,9 @@ u32 LoadRasalopaPlaytimeTotalForProfile(const char* uid8, const char* gameCode);
 /// @brief Atomically persists /_aura/state/launch.json.
 bool SaveAuraLaunchStateAtomic(const AuraLaunchState& state);
 
+/// @brief Reads and validates /_aura/state/launch.json with full Missing/IoError/Corrupt/Ok status.
+AuraLaunchPeekStatus LoadAuraLaunchStatePeekStatus(AuraLaunchState& outState);
+
 /// @brief Reads and validates /_aura/state/launch.json without unlinking it.
 bool LoadAuraLaunchStatePeek(AuraLaunchState& outState);
 

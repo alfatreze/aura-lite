@@ -630,6 +630,50 @@ u32 pico_SDMMC_getSectors(const u8 devNum)
 	return g_devs[devNum].sectors;
 }
 
+u32 pico_SDMMC_sync(const u8 devNum)
+{
+	if(devNum > SDMMC_MAX_DEV_NUM) return SDMMC_ERR_INVAL_PARAM;
+	if(devNum == SDMMC_DEV_CARD && !TMIO_cardDetected()) return SDMMC_ERR_NO_CARD;
+
+	SdmmcDev *const dev = &g_devs[devNum];
+	if(dev->type == DEV_TYPE_NONE) return SDMMC_ERR_NO_CARD;
+
+	TmioPort *const port = &dev->port;
+	const u32 arg = (u32)dev->rca << 16;
+
+	// Poll CMD13 (SEND_STATUS) to confirm real card readiness rather than trusting cached RAM state.
+	for(u32 tries = 0; tries < 500u; ++tries)
+	{
+		if(devNum == SDMMC_DEV_CARD && !TMIO_cardDetected()) return SDMMC_ERR_NO_CARD;
+
+		const u32 res = TMIO_sendCommand(port, MMC_SEND_STATUS, arg);
+		if(res != 0)
+		{
+			dev->status = 0;
+			return SDMMC_ERR_SEND_STATUS;
+		}
+
+		const u32 r1 = port->resp[0];
+		if(r1 & MMC_R1_ERR_ALL)
+		{
+			dev->status = r1;
+			return SDMMC_ERR_CARD_STATUS;
+		}
+
+		const u32 state = r1 & (0xFu << 9);
+		if((r1 & MMC_R1_READY_FOR_DATA) && state != MMC_R1_STATE_PRG && state != MMC_R1_STATE_RCV)
+		{
+			if(devNum == SDMMC_DEV_CARD && !TMIO_cardDetected()) return SDMMC_ERR_NO_CARD;
+			return SDMMC_ERR_NONE;
+		}
+
+		SLEEP_MS_FUNC(1);
+	}
+
+	dev->status = port->resp[0];
+	return SDMMC_ERR_CARD_STATUS;
+}
+
 static u32 updateStatus(SdmmcDev *const dev, const bool stopTransmission)
 {
 	TmioPort *const port = &dev->port;

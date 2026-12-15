@@ -211,6 +211,9 @@ extern "C" bool dldi_writeSectors(const void* buffer, u32 sector, u32 count)
 
 extern "C" bool dldi_sync(void)
 {
+    // NOTE (P0-08): DLDI_IPC_CMD_CLEAR_STATUS only checks isInserted() and clearStatus() on ARM7.
+    // Standard DLDI drivers provide no durable media-flush barrier; destructive operations must
+    // not rely on dldi_sync() alone as proof of flashcart persistence.
     bool ok = false;
     rtos_lockMutex(&sMutex);
     {

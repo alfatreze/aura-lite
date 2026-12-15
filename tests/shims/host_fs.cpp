@@ -242,7 +242,15 @@ FRESULT File::Read(void* buff, u32 count, u32& bytesRead)
     if (!_file._hostFp)
         return FR_INVALID_OBJECT;
     if (matchesFilter(_file._dsPath, sFaults.failReadContains))
-        return sFaults.readError;
+    {
+        if (sFaults.failReadRemaining < 0)
+            return sFaults.readError;
+        if (sFaults.failReadRemaining > 0)
+        {
+            --sFaults.failReadRemaining;
+            return sFaults.readError;
+        }
+    }
     size_t n = fread(buff, 1, count, static_cast<FILE*>(_file._hostFp));
     bytesRead = static_cast<u32>(n);
     _file.fptr += bytesRead;
@@ -404,6 +412,16 @@ extern "C" {
 FRESULT f_stat(const TCHAR* path, FILINFO* fno)
 {
     std::lock_guard<std::mutex> lock(sFsMutex);
+    if (matchesFilter(path, sFaults.failStatContains))
+    {
+        if (sFaults.failStatRemaining < 0)
+            return sFaults.statError;
+        if (sFaults.failStatRemaining > 0)
+        {
+            --sFaults.failStatRemaining;
+            return sFaults.statError;
+        }
+    }
     std::string hostPath = resolvePathLocked(path);
     struct stat st{};
     if (stat(hostPath.c_str(), &st) != 0)

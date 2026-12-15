@@ -20,6 +20,13 @@ enum class MoveSaveOutcome : u8
     MovedSourceRetained
 };
 
+enum class ProfileFavoritesLoadStatus : u8
+{
+    Loaded = 0,
+    Missing,
+    CorruptOrIoError
+};
+
 struct SharedSaveStatus
 {
     bool isDsiWare = false;
@@ -64,8 +71,15 @@ public:
     bool VerifyPinForProfile(std::string_view uid8, std::string_view attempt) const;
 
     bool HasProfileFavoritesFile(std::string_view uid8) const;
+    ProfileFavoritesLoadStatus LoadProfileFavoritesDetailed(
+        std::string_view uid8,
+        std::vector<String<char, 256>>& outFavorites) const;
     bool LoadProfileFavorites(std::string_view uid8, std::vector<String<char, 256>>& outFavorites) const;
     bool SaveProfileFavorites(std::string_view uid8, const std::vector<String<char, 256>>& favorites) const;
+    bool SaveProfileFavoritesMerged(
+        std::string_view uid8,
+        const std::vector<String<char, 256>>& favorites,
+        const std::vector<String<char, 256>>& removedKeys = {}) const;
 
     static bool IsOwnerUid(std::string_view uid8);
     static bool ResolveEffectiveDsSavePath(

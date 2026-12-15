@@ -27,7 +27,7 @@ struct DailyPlayEntry
 class AppSettings
 {
 public:
-    static constexpr u32 MAX_FAVORITES = 64;
+    static constexpr u32 MAX_FAVORITES = 256;
     static constexpr u32 MAX_RECENT = 24;
     static constexpr u32 MAX_HIDDEN = 64;
     static constexpr u32 MAX_GAME_META = 96;

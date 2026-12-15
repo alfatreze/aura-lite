@@ -159,6 +159,8 @@ private:
     ExtensionFileTypeProvider _fileTypeProvider;
     std::unique_ptr<ICheatRepository> _cheatRepository;
     ProfileService _profileService;
+    std::vector<String<char, 256>> _removedProfileFavorites;
+    bool _activeFavoritesBlocked = false;
 
     void HandleTrigger();
     void HandleNavigateTrigger();

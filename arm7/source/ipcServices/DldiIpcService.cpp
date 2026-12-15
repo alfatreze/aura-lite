@@ -86,6 +86,10 @@ void DldiIpcService::WriteSectors(const dldi_ipc_cmd_t* cmd) const
 void DldiIpcService::ClearStatus(const dldi_ipc_cmd_t* cmd) const
 {
     (void)cmd;
+    // NOTE (P0-08): The DS DLDI DISC_INTERFACE ABI only provides isInserted() and clearStatus().
+    // Unlike DSi SD (CMD13 / TMIO_cardDetected), DLDI has NO hardware cache-flush or card-busy
+    // synchronization primitive, so clearStatus() cannot prove durable media commit on flashcarts.
+    // Callers performing destructive moves over DLDI must treat durability as unproven.
     bool ok = (_DLDI_isInserted_ptr != nullptr && _DLDI_isInserted_ptr()) &&
               (_DLDI_clearStatus_ptr != nullptr && _DLDI_clearStatus_ptr());
     SendResponseMessage(ok ? 1u : 0u);

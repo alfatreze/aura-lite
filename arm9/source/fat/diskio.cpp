@@ -226,8 +226,10 @@ static bool isValidDrive(BYTE pdrv)
     {
         case CTRL_SYNC:
             if (pdrv == DEV_FAT)
+                // DLDI lacks a hardware flush barrier; dldi_sync checks insertion + clearStatus only.
                 return dldi_sync() ? RES_OK : RES_ERROR;
             if (pdrv == DEV_SD)
+                // DSi SD sync checks TMIO_cardDetected(), initialized dev->type, and CMD13 status.
                 return dsisd_sync() == 0u ? RES_OK : RES_ERROR;
             return RES_OK;
 

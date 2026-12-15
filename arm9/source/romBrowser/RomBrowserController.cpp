@@ -188,7 +188,11 @@ void RomBrowserController::SaveSettingsAsync()
 
 void RomBrowserController::SaveActiveProfileFavoritesAsync()
 {
-    _ioTaskQueue->Enqueue([this] (const vu8&)
+    if (_activeFavoritesBlocked)
+        return;
+
+    std::vector<String<char, 256>> removedSnapshot = _removedProfileFavorites;
+    _ioTaskQueue->Enqueue([this, removedSnapshot = std::move(removedSnapshot)] (const vu8&)
     {
         std::string uid8 = _profileService.GetActiveProfile().uid8;
         std::vector<String<char, 256>> favs;
@@ -196,7 +200,7 @@ void RomBrowserController::SaveActiveProfileFavoritesAsync()
             AppSettingsGuard lock(_appSettingsService);
             favs = _appSettingsService->GetAppSettings().favorites;
         }
-        _profileService.SaveProfileFavorites(uid8, favs);
+        _profileService.SaveProfileFavoritesMerged(uid8, favs, removedSnapshot);
         return TaskResult<void>::Completed();
     });
 }
@@ -209,17 +213,24 @@ void RomBrowserController::ApplyProfileToSettings(const aura::UserProfile& profi
         settings.ApplyProfileVisualOverrides(profile.themeId.c_str(), profile.backdropFxId.c_str());
         if (loadFavorites)
         {
-            if (_profileService.HasProfileFavoritesFile(profile.uid8))
+            _removedProfileFavorites.clear();
+            _activeFavoritesBlocked = false;
+            const ProfileFavoritesLoadStatus favStatus =
+                _profileService.LoadProfileFavoritesDetailed(profile.uid8, settings.favorites);
+            if (favStatus == ProfileFavoritesLoadStatus::Missing)
             {
-                _profileService.LoadProfileFavorites(profile.uid8, settings.favorites);
+                if (profile.isOwner)
+                {
+                    _profileService.SaveProfileFavorites(profile.uid8, settings.favorites);
+                }
+                else
+                {
+                    settings.favorites.clear();
+                }
             }
-            else if (profile.isOwner)
+            else if (favStatus == ProfileFavoritesLoadStatus::CorruptOrIoError)
             {
-                _profileService.SaveProfileFavorites(profile.uid8, settings.favorites);
-            }
-            else
-            {
-                settings.favorites.clear();
+                _activeFavoritesBlocked = true;
             }
         }
     }
@@ -279,6 +290,8 @@ bool RomBrowserController::SwitchProfile(const char* uid8, const char* pinAttemp
         return false;
 
     const std::string oldUid = _profileService.GetActiveProfile().uid8;
+    const bool oldFavoritesBlocked = _activeFavoritesBlocked;
+    const std::vector<String<char, 256>> oldRemovedFavorites = _removedProfileFavorites;
     std::vector<String<char, 256>> oldFavorites;
     {
         AppSettingsGuard lock(_appSettingsService);
@@ -296,7 +309,10 @@ bool RomBrowserController::SwitchProfile(const char* uid8, const char* pinAttemp
         return false;
     }
 
-    _profileService.SaveProfileFavorites(oldUid, oldFavorites);
+    if (!oldFavoritesBlocked)
+    {
+        _profileService.SaveProfileFavoritesMerged(oldUid, oldFavorites, oldRemovedFavorites);
+    }
 
     const auto& next = _profileService.GetActiveProfile();
     ApplyProfileToSettings(next, true);
@@ -529,10 +545,16 @@ void RomBrowserController::ToggleFavorite(const FileInfo& fileInfo)
             }
         }
 
-        if (!removed && favorites.size() < AppSettings::MAX_FAVORITES)
+        if (!removed)
         {
             favorites.emplace_back(fullPath);
             added = true;
+            RemovePathFromList(_removedProfileFavorites, fullPath);
+        }
+        else
+        {
+            RemovePathFromList(_removedProfileFavorites, fullPath);
+            _removedProfileFavorites.emplace_back(fullPath);
         }
     }
 
@@ -1172,7 +1194,8 @@ void RomBrowserController::Update()
             if (_launchFailedPending)
             {
                 _launchFailedPending = false;
-                ShowToast("Launch failed");
+                if (_toastFrames == 0 || _toastText[0] == '\0')
+                    ShowToast("Launch failed");
                 _stateMachine.Fire(RomBrowserStateTrigger::Navigate);
             }
             break;
@@ -1424,7 +1447,7 @@ void RomBrowserController::SetPicoLoaderParams() const
     const bool isNdsRom = (_triggerFileInfo.GetFileType() == &NdsFileType::sInstance);
     char gameCode4[5]{};
     u8 saveSlot = 0;
-    char slotSavePath[256]{};
+    char slotSavePath[AURA_MAX_SAVE_PATH]{};
     if (isNdsRom)
     {
         readNdsGameCode4(_navigatePath, gameCode4);
@@ -1462,6 +1485,7 @@ void RomBrowserController::SetPicoLoaderParams() const
         char loaderErr[64]{};
         if (!pload_validateBinaries(loaderErr, sizeof(loaderErr)))
         {
+            pload_releaseStagedBinaries();
             gUiSoundService.Play(UiSound::Cancel);
             const_cast<RomBrowserController*>(this)->ShowToast(loaderErr[0] ? loaderErr : "Missing /_pico loader files");
             const_cast<RomBrowserController*>(this)->_launchFailedPending = true;
@@ -1473,7 +1497,40 @@ void RomBrowserController::SetPicoLoaderParams() const
             if (SaveSlotManager::DiscoverLegacyCrc8Save(
                     isOwner, activeUid, gameCode4, _navigatePath, saveSlot, legacyConflict))
             {
-                const_cast<RomBrowserController*>(this)->ShowToast("Legacy CRC8 save kept safe");
+                pload_releaseStagedBinaries();
+                gUiSoundService.Play(UiSound::Cancel);
+                const char* reason = legacyConflict.ioError
+                    ? "Save check I/O error"
+                    : (legacyConflict.fnvCollision
+                        ? "Save ID collision - blocked"
+                        : "Legacy save found - migrate first");
+                const_cast<RomBrowserController*>(this)->ShowToast(reason);
+                const_cast<RomBrowserController*>(this)->_launchFailedPending = true;
+                return;
+            }
+            if (!isOwner)
+            {
+                char checkSavePath[AURA_MAX_SAVE_PATH]{};
+                if (!SaveSlotManager::BuildSavePathForRom(
+                        false, activeUid, gameCode4, _navigatePath, saveSlot,
+                        checkSavePath, sizeof(checkSavePath)))
+                {
+                    pload_releaseStagedBinaries();
+                    gUiSoundService.Play(UiSound::Cancel);
+                    const_cast<RomBrowserController*>(this)->ShowToast("Save path too long");
+                    const_cast<RomBrowserController*>(this)->_launchFailedPending = true;
+                    return;
+                }
+                const AuraSaveBindResult bindRes = SaveSlotManager::CheckOrBindSaveRom(checkSavePath, _navigatePath, true);
+                if (bindRes == AURA_BIND_COLLISION || bindRes == AURA_BIND_ERROR)
+                {
+                    pload_releaseStagedBinaries();
+                    gUiSoundService.Play(UiSound::Cancel);
+                    const_cast<RomBrowserController*>(this)->ShowToast(
+                        bindRes == AURA_BIND_COLLISION ? "Save ID collision - blocked" : "Save metadata error");
+                    const_cast<RomBrowserController*>(this)->_launchFailedPending = true;
+                    return;
+                }
             }
             char launchErr[64]{};
             if (!PreparePicoLoaderNdsLaunch(
@@ -1491,6 +1548,7 @@ void RomBrowserController::SetPicoLoaderParams() const
                     sizeof(launchErr),
                     saveSlot))
             {
+                pload_releaseStagedBinaries();
                 gUiSoundService.Play(UiSound::Cancel);
                 const_cast<RomBrowserController*>(this)->ShowToast(launchErr[0] ? launchErr : "Launch prep failed");
                 const_cast<RomBrowserController*>(this)->_launchFailedPending = true;

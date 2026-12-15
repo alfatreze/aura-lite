@@ -1,59 +1,108 @@
-CXX      := clang++
-CXXFLAGS := -std=c++20 -Wall -Wextra -Wno-unknown-pragmas -Wno-unused-parameter -Wno-deprecated-copy -Wno-shift-count-overflow -Wno-shift-count-negative -Wno-mismatched-tags -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -include tests/shims/common.h
-INCLUDES := -Itests/shims -Iarm9/source -Icommon -I../aura-core/include
+THIS_DIR := $(patsubst %/,%,$(dir $(lastword $(MAKEFILE_LIST))))
+TOP := $(if $(filter .,$(THIS_DIR)),..,.)
+DEFAULT_AURA_CORE_DIR := $(if $(filter .,$(THIS_DIR)),../../aura-core,../aura-core)
+AURA_CORE_DIR ?= $(DEFAULT_AURA_CORE_DIR)
+
+CXX      ?= clang++
+CC       ?= clang
+CXXFLAGS := -std=c++20 -Wall -Wextra -Wno-unknown-pragmas -Wno-unused-parameter -Wno-deprecated-copy -Wno-shift-count-overflow -Wno-shift-count-negative -Wno-mismatched-tags -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -MMD -MP -include $(THIS_DIR)/shims/common.h
+CFLAGS   := -std=c11 -Wall -Wextra -Wno-unused-parameter -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -MMD -MP
+INCLUDES := -I$(THIS_DIR)/shims -I$(TOP)/arm9/source -I$(TOP)/common -I$(AURA_CORE_DIR)/include
 
 SRCS := \
-	tests/test_main.cpp \
-	tests/test_kinetic_and_animation.cpp \
-	tests/test_input_pipeline.cpp \
-	tests/test_settings_and_metadata.cpp \
-	tests/test_folder_sort_search_clean.cpp \
-	tests/test_cheats.cpp \
-	tests/test_state_machine_and_themes.cpp \
-	tests/test_user_journeys.cpp \
-	tests/test_v02_hardening.cpp \
-	tests/test_p0_08_and_p1_03.cpp \
-	tests/test_p1_09.cpp \
-	tests/test_wave4_p0_p1.cpp \
-	tests/test_wave5_p2_01_p2_02.cpp \
-	tests/test_wave6_p2_09_p2_10.cpp \
-	tests/shims/host_fs.cpp \
-	tests/shims/host_stubs.cpp \
-	arm9/source/core/StringUtil.cpp \
-	arm9/source/fat/AtomicFatFile.cpp \
-	arm9/source/viewer/GameNotesStorage.cpp \
-	arm9/source/animation/KineticScroller.cpp \
-	arm9/source/animation/Animator.cpp \
-	arm9/source/gui/input/SampledInputProvider.cpp \
-	arm9/source/gui/input/InputRepeater.cpp \
-	arm9/source/services/settings/JsonAppSettingsSerializer.thumb.cpp \
-	arm9/source/services/settings/JsonAppSettingsService.cpp \
-	arm9/source/services/settings/BackdropFxCatalog.cpp \
-	arm9/source/services/settings/ProfileService.cpp \
-	arm9/source/romBrowser/FileInfo.cpp \
-	arm9/source/romBrowser/SaveSlotManager.cpp \
-	arm9/source/romBrowser/SdFolder.cpp \
-	arm9/source/romBrowser/SdFolderFactory.cpp \
-	arm9/source/romBrowser/RomBrowserStateMachine.cpp \
-	arm9/source/cheats/UsrCheatRepository.cpp \
-	arm9/source/cheats/UsrCheatRepositoryFactory.cpp \
-	arm9/source/cheats/PicoLoaderCheatDataFactory.cpp \
-	arm9/source/themes/ThemeRepository.cpp \
-	arm9/source/themes/ThemeInfoFactory.thumb.cpp \
-	arm9/source/services/loader/LoaderCaps.cpp
+	$(THIS_DIR)/test_main.cpp \
+	$(THIS_DIR)/test_kinetic_and_animation.cpp \
+	$(THIS_DIR)/test_input_pipeline.cpp \
+	$(THIS_DIR)/test_settings_and_metadata.cpp \
+	$(THIS_DIR)/test_folder_sort_search_clean.cpp \
+	$(THIS_DIR)/test_cheats.cpp \
+	$(THIS_DIR)/test_state_machine_and_themes.cpp \
+	$(THIS_DIR)/test_user_journeys.cpp \
+	$(THIS_DIR)/test_v02_hardening.cpp \
+	$(THIS_DIR)/test_p0_08_and_p1_03.cpp \
+	$(THIS_DIR)/test_p1_09.cpp \
+	$(THIS_DIR)/test_wave4_p0_p1.cpp \
+	$(THIS_DIR)/test_wave5_p2_01_p2_02.cpp \
+	$(THIS_DIR)/test_wave6_p2_09_p2_10.cpp \
+	$(THIS_DIR)/test_r2_fixes.cpp \
+	$(THIS_DIR)/shims/host_fs.cpp \
+	$(THIS_DIR)/shims/host_stubs.cpp \
+	$(TOP)/arm9/source/core/StringUtil.cpp \
+	$(TOP)/arm9/source/fat/AtomicFatFile.cpp \
+	$(TOP)/arm9/source/viewer/GameNotesStorage.cpp \
+	$(TOP)/arm9/source/animation/KineticScroller.cpp \
+	$(TOP)/arm9/source/animation/Animator.cpp \
+	$(TOP)/arm9/source/gui/input/SampledInputProvider.cpp \
+	$(TOP)/arm9/source/gui/input/InputRepeater.cpp \
+	$(TOP)/arm9/source/services/settings/JsonAppSettingsSerializer.thumb.cpp \
+	$(TOP)/arm9/source/services/settings/JsonAppSettingsService.cpp \
+	$(TOP)/arm9/source/services/settings/BackdropFxCatalog.cpp \
+	$(TOP)/arm9/source/services/settings/ProfileService.cpp \
+	$(TOP)/arm9/source/services/process/ProcessManager.cpp \
+	$(TOP)/arm9/source/PicoLoaderProcess.cpp \
+	$(TOP)/arm9/source/romBrowser/FileInfo.cpp \
+	$(TOP)/arm9/source/romBrowser/SaveSlotManager.cpp \
+	$(TOP)/arm9/source/romBrowser/SdFolder.cpp \
+	$(TOP)/arm9/source/romBrowser/SdFolderFactory.cpp \
+	$(TOP)/arm9/source/romBrowser/RomBrowserStateMachine.cpp \
+	$(TOP)/arm9/source/cheats/UsrCheatRepository.cpp \
+	$(TOP)/arm9/source/cheats/UsrCheatRepositoryFactory.cpp \
+	$(TOP)/arm9/source/cheats/PicoLoaderCheatDataFactory.cpp \
+	$(TOP)/arm9/source/themes/ThemeRepository.cpp \
+	$(TOP)/arm9/source/themes/ThemeInfoFactory.thumb.cpp \
+	$(TOP)/arm9/source/services/loader/LoaderCaps.cpp
 
-TARGET := tests/build/sakura_tests
+OBJ_DIR := $(THIS_DIR)/build/obj
+OBJS := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(SRCS))
+EXTRA_OBJS := $(OBJ_DIR)/host_posix.o $(OBJ_DIR)/diskio.o
 
-.PHONY: run clean
+TARGET := $(THIS_DIR)/build/sakura_tests
+FF_TARGET := $(THIS_DIR)/build/ff_host_tests
+FF_OBJS := $(OBJ_DIR)/ff_host/ff.o $(OBJ_DIR)/ff_host/ffunicode.o $(OBJ_DIR)/ff_host/test_ff_r2_02.o
 
-run: $(TARGET)
+DEPS := $(OBJS:.o=.d) $(EXTRA_OBJS:.o=.d) $(FF_OBJS:.o=.d)
+
+.PHONY: run test clean
+
+test: run
+
+run: $(TARGET) $(FF_TARGET)
 	./$(TARGET)
+	./$(FF_TARGET)
 
-$(TARGET): $(SRCS) tests/shims/host_posix.cpp arm9/source/fat/diskio.cpp
-	@mkdir -p tests/build
-	$(CXX) -std=c++20 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -c tests/shims/host_posix.cpp -o tests/build/host_posix.o
-	$(CXX) -std=c++20 -Wall -Wextra -Wno-unused-parameter -Wno-int-to-pointer-cast -Wno-c++11-narrowing -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -Itests/shims/diskio_env -Itests/shims -Iarm9/source -c arm9/source/fat/diskio.cpp -o tests/build/diskio.o
-	$(CXX) $(CXXFLAGS) $(INCLUDES) $(SRCS) tests/build/host_posix.o tests/build/diskio.o -o $(TARGET)
+$(OBJ_DIR)/%.o: %.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -c $< -o $@
+
+$(OBJ_DIR)/host_posix.o: $(THIS_DIR)/shims/host_posix.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) -std=c++20 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -MMD -MP -c $< -o $@
+
+$(OBJ_DIR)/diskio.o: $(TOP)/arm9/source/fat/diskio.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) -std=c++20 -Wall -Wextra -Wno-unused-parameter -Wno-int-to-pointer-cast -Wno-c++11-narrowing -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -MMD -MP -I$(THIS_DIR)/shims/diskio_env -I$(THIS_DIR)/shims -I$(TOP)/arm9/source -c $< -o $@
+
+$(TARGET): $(OBJS) $(EXTRA_OBJS)
+	@mkdir -p $(dir $@)
+	$(CXX) -fsanitize=address,undefined $(OBJS) $(EXTRA_OBJS) -o $@
+
+$(OBJ_DIR)/ff_host/ff.o: $(TOP)/arm9/source/fat/ff.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -I$(TOP)/arm9/source/fat -c $< -o $@
+
+$(OBJ_DIR)/ff_host/ffunicode.o: $(TOP)/arm9/source/fat/ffunicode.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -I$(TOP)/arm9/source/fat -c $< -o $@
+
+$(OBJ_DIR)/ff_host/test_ff_r2_02.o: $(THIS_DIR)/test_ff_r2_02.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) -std=c++20 -Wall -Wextra -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -MMD -MP -I$(TOP)/arm9/source/fat -c $< -o $@
+
+$(FF_TARGET): $(FF_OBJS)
+	@mkdir -p $(dir $@)
+	$(CXX) -fsanitize=address,undefined $(FF_OBJS) -o $@
 
 clean:
-	rm -rf tests/build
+	rm -rf $(THIS_DIR)/build
+
+-include $(DEPS)

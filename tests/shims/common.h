@@ -1,4 +1,5 @@
 #pragma once
+#define AURA_COMMON_H_SHIMMED
 #include <cmath>
 #include <nds/ndstypes.h>
 #include <new>
@@ -9,6 +10,7 @@
 
 #ifdef __cplusplus
 #include "core/math/fixed.h"
+#include "VBlank.h"
 
 constexpr std::align_val_t cache_align { 32 };
 

@@ -174,18 +174,22 @@ TEST_CASE(Wave4, P0_11_PerProfileSlotIsolationBackupAndPrevSavPreservation)
     EXPECT_STREQ(launchSavOut, aliceSlot2);
     f_unlink("/_aura/state/launch.json");
 
-    // 2. Per-profile BackupSave + .prev.sav preservation when differing
+    // 2. Per-profile BackupSave + monotonic .prev_<n>.sav preservation + .meta binding when differing
     const char* aliceBackup1 = "/_aura/p/alice002/backups/AMCE_e96525d0_s1.sav";
-    const char* alicePrev1 = "/_aura/p/alice002/backups/AMCE_e96525d0_s1.sav.prev.sav";
-    const char* ownerBackup0 = "/_pico/backups/Mario Kart DS.sav";
-    const char* ownerPrev0 = "/_pico/backups/Mario Kart DS.sav.prev.sav";
+    const char* alicePrev1 = "/_aura/p/alice002/backups/AMCE_e96525d0_s1.sav.prev_1.sav";
+    const char* ownerBackup0 = "/_pico/backups/owner001/AMCE_e96525d0.sav";
+    const char* ownerPrev0 = "/_pico/backups/owner001/AMCE_e96525d0.sav.prev_1.sav";
 
     f_unlink(aliceSlot1);
     f_unlink(aliceBackup1);
+    f_unlink((std::string(aliceBackup1) + ".meta").c_str());
     f_unlink(alicePrev1);
+    f_unlink((std::string(alicePrev1) + ".meta").c_str());
     f_unlink(ownerSlot0);
     f_unlink(ownerBackup0);
+    f_unlink((std::string(ownerBackup0) + ".meta").c_str());
     f_unlink(ownerPrev0);
+    f_unlink((std::string(ownerPrev0) + ".meta").c_str());
 
     const char* aliceV1 = "ALICE_SLOT1_SAVE_V1";
     const char* aliceV2 = "ALICE_SLOT1_SAVE_V2_UPDATED";
@@ -196,18 +200,18 @@ TEST_CASE(Wave4, P0_11_PerProfileSlotIsolationBackupAndPrevSavPreservation)
     EXPECT_STREQ(status, "Backup saved!");
     EXPECT_TRUE(readRawBytes(aliceBackup1) == aliceV1);
 
-    // Repeating identical backup must not fabricate .prev.sav
+    // Repeating identical backup must not fabricate .prev_1.sav
     FILINFO st{};
     EXPECT_TRUE(SaveSlotManager::BackupSave(false, "alice002", gameCode, romPath, fileName, 1, status, sizeof(status)));
     EXPECT_NE(f_stat(alicePrev1, &st), FR_OK);
 
-    // Differing backup preserves V1 in .prev.sav and writes V2 atomically
+    // Differing backup preserves V1 in .prev_1.sav and writes V2 atomically
     EXPECT_TRUE(writeRawBytes(aliceSlot1, aliceV2, static_cast<u32>(strlen(aliceV2))));
     EXPECT_TRUE(SaveSlotManager::BackupSave(false, "alice002", gameCode, romPath, fileName, 1, status, sizeof(status)));
     EXPECT_TRUE(readRawBytes(aliceBackup1) == aliceV2);
     EXPECT_TRUE(readRawBytes(alicePrev1) == aliceV1);
 
-    // Owner backups stay in /_pico/backups/ and also preserve .prev.sav on change
+    // Owner backups stay partitioned under /_pico/backups/owner001/ with .meta and .prev_1.sav on change
     EXPECT_TRUE(writeRawBytes(ownerSlot0, "OWNER_V1", 8));
     EXPECT_TRUE(SaveSlotManager::BackupSave(true, "owner001", gameCode, romPath, fileName, 0, status, sizeof(status)));
     EXPECT_TRUE(writeRawBytes(ownerSlot0, "OWNER_V2", 8));
@@ -215,8 +219,8 @@ TEST_CASE(Wave4, P0_11_PerProfileSlotIsolationBackupAndPrevSavPreservation)
     EXPECT_TRUE(readRawBytes(ownerBackup0) == "OWNER_V2");
     EXPECT_TRUE(readRawBytes(ownerPrev0) == "OWNER_V1");
 
-    // 3. CopyOrMoveDsSaveDetailed preserves pre-existing differing destination as <dst>.prev.sav
-    const std::string alicePrev0 = std::string(aliceSlot0) + ".prev.sav";
+    // 3. CopyOrMoveDsSaveDetailed preserves pre-existing differing destination as <dst>.prev_1.sav
+    const std::string alicePrev0 = std::string(aliceSlot0) + ".prev_1.sav";
     f_unlink(aliceSlot0);
     f_unlink(alicePrev0.c_str());
 
@@ -225,8 +229,8 @@ TEST_CASE(Wave4, P0_11_PerProfileSlotIsolationBackupAndPrevSavPreservation)
     EXPECT_TRUE(writeRawBytes(ownerSlot0, ownerTransferBytes, static_cast<u32>(strlen(ownerTransferBytes))));
     EXPECT_TRUE(writeRawBytes(aliceSlot0, aliceExistingBytes, static_cast<u32>(strlen(aliceExistingBytes))));
 
-    // Fault while writing <dst>.prev.sav must abort move without touching dst or deleting src
-    HostFs::MutableFaults().failWriteContains = ".prev.sav.part";
+    // Fault while writing <dst>.prev_1.sav must abort move without touching dst or deleting src
+    HostFs::MutableFaults().failWriteContains = ".prev_1.sav.part";
     EXPECT_EQ(
         static_cast<int>(ProfileService::CopyOrMoveDsSaveDetailed(romPath, gameCode, "owner001", "alice002", true)),
         static_cast<int>(MoveSaveOutcome::Failed));
@@ -234,7 +238,7 @@ TEST_CASE(Wave4, P0_11_PerProfileSlotIsolationBackupAndPrevSavPreservation)
     EXPECT_TRUE(readRawBytes(aliceSlot0) == aliceExistingBytes);
     HostFs::ResetFaults();
 
-    // Successful move backs up displaced dst to <dst>.prev.sav, moves src -> dst, unlinks src
+    // Successful move backs up displaced dst to <dst>.prev_1.sav, moves src -> dst, unlinks src
     EXPECT_EQ(
         static_cast<int>(ProfileService::CopyOrMoveDsSaveDetailed(romPath, gameCode, "owner001", "alice002", true)),
         static_cast<int>(MoveSaveOutcome::Moved));
@@ -304,6 +308,7 @@ TEST_CASE(Wave4, P1_05_P1_07_PicoLoaderAndDldiBoundsChecks)
 {
     // 1. P1-05 / P1-06: pload_validate_images bounds + 32-byte DMA buffer padding math
     std::vector<u8> arm9(PLOAD_MAX_ARM9_SIZE, 0);
+    writeLe32(arm9.data(), 0xE1A00000u);  // Non-blank ARM9 entry instruction (NOP)
     std::vector<u8> arm7(0x1000u, 0);
 
     writeLe32(arm7.data() + 0x000, PLOAD_ARM7_VRAM_BASE + sizeof(pload_header7_t));

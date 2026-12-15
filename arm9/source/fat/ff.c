@@ -1048,9 +1048,13 @@ static FRESULT sync_window (	/* Returns FR_OK or FR_DISK_ERR */
 
 	if (fs->wflag) {	/* Is the disk access window dirty */
 		if (disk_write(fs->pdrv, fs->win, fs->winsect, 1) == RES_OK) {	/* Write back the window */
-			fs->wflag = 0;	/* Clear window dirty flag */
-			if (fs->winsect - fs->fatbase < fs->fsize) {	/* Is it in the 1st FAT? */
-				if (fs->n_fats == 2) disk_write(fs->pdrv, fs->win, fs->winsect + fs->fsize, 1);	/* Reflect it to 2nd FAT if needed */
+			if (fs->winsect - fs->fatbase < fs->fsize && fs->n_fats == 2) {	/* Is it in the 1st FAT? */
+				if (disk_write(fs->pdrv, fs->win, fs->winsect + fs->fsize, 1) != RES_OK) {	/* Reflect it to 2nd FAT if needed */
+					res = FR_DISK_ERR;
+				}
+			}
+			if (res == FR_OK) {
+				fs->wflag = 0;	/* Clear window dirty flag only when all FAT copies succeeded */
 			}
 		} else {
 			res = FR_DISK_ERR;
@@ -1111,8 +1115,13 @@ static FRESULT sync_fs (	/* Returns FR_OK or FR_DISK_ERR */
 			st_dword(fs->win + FSI_Nxt_Free, fs->last_clst);
 			/* Write it into the FSInfo sector */
 			fs->winsect = fs->volbase + 1;
-			disk_write(fs->pdrv, fs->win, fs->winsect, 1);
-			fs->fsi_flag = 0;
+			if (disk_write(fs->pdrv, fs->win, fs->winsect, 1) == RES_OK) {
+				fs->fsi_flag = 0;
+			} else {
+				/* Keep fs->fsi_flag = 1 on error and invalidate cached winsect so remount/retry cannot skip FSInfo */
+				fs->winsect = 0xFFFFFFFF;
+				res = FR_DISK_ERR;
+			}
 		}
 		/* Make sure that no pending write process in the lower layer */
 		if (disk_ioctl(fs->pdrv, CTRL_SYNC, 0) != RES_OK) res = FR_DISK_ERR;

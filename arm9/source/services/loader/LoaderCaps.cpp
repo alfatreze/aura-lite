@@ -308,18 +308,24 @@ namespace
 
     bool isRegularFatFile(const char* path)
     {
-        if (!path || path[0] == '\0')
-            return false;
-        FILINFO st{};
-        return f_stat(path, &st) == FR_OK && (st.fattrib & AM_DIR) == 0;
+        return AtomicFatFile::ProbeFile(path) == AtomicFatFile::FatProbeStatus::Regular;
     }
 
     bool hasAnyFileOrSidecar(const char* basePath)
     {
         std::string part = std::string(basePath) + ".part";
         std::string bak = std::string(basePath) + ".bak";
-        return isRegularFatFile(basePath) || isRegularFatFile(part.c_str()) || isRegularFatFile(bak.c_str());
+        return AtomicFatFile::ProbeFile(basePath) != AtomicFatFile::FatProbeStatus::Absent ||
+               AtomicFatFile::ProbeFile(part.c_str()) != AtomicFatFile::FatProbeStatus::Absent ||
+               AtomicFatFile::ProbeFile(bak.c_str()) != AtomicFatFile::FatProbeStatus::Absent;
     }
+
+#if !defined(__NDS__)
+    bool matchesFaultFilter(const char* path, const char* substr)
+    {
+        return path && substr && substr[0] != '\0' && strstr(path, substr) != nullptr;
+    }
+#endif
 
     bool computeFatFileSha256Hex(const char* path, std::string& outHex)
     {
@@ -383,26 +389,104 @@ namespace
         return parseNdsBootstrapTxJson(raw, parsed);
     }
 
-#if defined(__NDS__)
-    bool validateLaunchStateFile(const char* path, void*)
+    struct LaunchValidateCtx
     {
+        bool sawIoError = false;
+        bool sawCorrupt = false;
+    };
+
+    bool validateLaunchStateFile(const char* path, void* ctxPtr)
+    {
+        auto* ctx = static_cast<LaunchValidateCtx*>(ctxPtr);
         File f;
-        if (f.Open(path, FA_READ | FA_OPEN_EXISTING) != FR_OK)
+        const FRESULT frOpen = f.Open(path, FA_READ | FA_OPEN_EXISTING);
+        if (frOpen != FR_OK)
+        {
+            if (ctx && frOpen != FR_NO_FILE && frOpen != FR_NO_PATH)
+                ctx->sawIoError = true;
             return false;
+        }
         u32 sz = static_cast<u32>(f.GetSize());
         if (sz == 0 || sz >= 1024)
+        {
+            f.Close();
+            if (ctx) ctx->sawCorrupt = true;
             return false;
+        }
         char buf[1024]{};
         u32 bytesRead = 0;
-        if (f.Read(buf, sz, bytesRead) != FR_OK || bytesRead != sz)
+        const FRESULT frRead = f.Read(buf, sz, bytesRead);
+        const FRESULT frClose = f.Close();
+        if (frRead != FR_OK || bytesRead != sz || frClose != FR_OK)
+        {
+            if (ctx) ctx->sawIoError = true;
             return false;
-        if (f.Close() != FR_OK)
-            return false;
+        }
         buf[bytesRead < sizeof(buf) ? bytesRead : (sizeof(buf) - 1)] = '\0';
         AuraLaunchState parsed{};
-        return aura_parse_launch_state_json(buf, &parsed);
+        if (!aura_parse_launch_state_json(buf, &parsed))
+        {
+            if (ctx) ctx->sawCorrupt = true;
+            return false;
+        }
+        return true;
     }
-#endif
+
+    bool quarantineCorruptLaunchState()
+    {
+        ensureDirIfMissing("/_aura");
+        ensureDirIfMissing(aura::ProfilePaths::QuarantineDir());
+
+        char qPath[256]{};
+        bool allocated = false;
+        for (u32 idx = 1; idx < 10000u; ++idx)
+        {
+            const int n = mini_snprintf(
+                qPath, sizeof(qPath),
+                "%s/launch_corrupt_%u.json",
+                aura::ProfilePaths::QuarantineDir(),
+                static_cast<unsigned>(idx));
+            if (n <= 0 || static_cast<size_t>(n) >= sizeof(qPath))
+                return false;
+            const AtomicFatFile::FatProbeStatus qp = AtomicFatFile::ProbeFile(qPath);
+            if (qp == AtomicFatFile::FatProbeStatus::Error)
+                return false;
+            if (qp == AtomicFatFile::FatProbeStatus::Absent)
+            {
+                allocated = true;
+                break;
+            }
+        }
+        if (!allocated)
+            return false;
+
+        const AtomicFatFile::FatProbeStatus mainProbe = AtomicFatFile::ProbeFile(kLaunchStatePath);
+        if (mainProbe == AtomicFatFile::FatProbeStatus::Error)
+            return false;
+        if (mainProbe == AtomicFatFile::FatProbeStatus::Regular)
+        {
+            if (!AtomicFatFile::CopyAndVerify(kLaunchStatePath, qPath))
+                return false;
+            if (f_unlink(kLaunchStatePath) != FR_OK)
+                return false;
+        }
+
+        const std::string partPath = std::string(kLaunchStatePath) + ".part";
+        const std::string bakPath = std::string(kLaunchStatePath) + ".bak";
+        const AtomicFatFile::FatProbeStatus partProbe = AtomicFatFile::ProbeFile(partPath.c_str());
+        const AtomicFatFile::FatProbeStatus bakProbe = AtomicFatFile::ProbeFile(bakPath.c_str());
+        if (partProbe == AtomicFatFile::FatProbeStatus::Error ||
+            bakProbe == AtomicFatFile::FatProbeStatus::Error)
+        {
+            return false;
+        }
+        if (partProbe == AtomicFatFile::FatProbeStatus::Regular && f_unlink(partPath.c_str()) != FR_OK)
+            return false;
+        if (bakProbe == AtomicFatFile::FatProbeStatus::Regular && f_unlink(bakPath.c_str()) != FR_OK)
+            return false;
+
+        return true;
+    }
 
     bool isOwnerProfileUid(const char* uid8)
     {
@@ -721,7 +805,11 @@ bool PrepareNdsBootstrapLaunchSafe(const char* romPath, const char* savePath, bo
     tx.txId = "aura-lite-ndsbs";
     tx.stagedSha256 = computeBufferSha256Hex(iniBuf, static_cast<size_t>(len));
 
-    if (isRegularFatFile(kNdsBootstrapGlobalIni))
+    const AtomicFatFile::FatProbeStatus globalProbe = AtomicFatFile::ProbeFile(kNdsBootstrapGlobalIni);
+    if (globalProbe == AtomicFatFile::FatProbeStatus::Error)
+        return false;
+
+    if (globalProbe == AtomicFatFile::FatProbeStatus::Regular)
     {
         if (!computeFatFileSha256Hex(kNdsBootstrapGlobalIni, tx.originalSha256))
             return false;
@@ -735,7 +823,11 @@ bool PrepareNdsBootstrapLaunchSafe(const char* romPath, const char* savePath, bo
     else
     {
         tx.originalExisted = false;
-        f_unlink(kNdsBootstrapBackupIni);
+        const AtomicFatFile::FatProbeStatus bakProbe = AtomicFatFile::ProbeFile(kNdsBootstrapBackupIni);
+        if (bakProbe == AtomicFatFile::FatProbeStatus::Error)
+            return false;
+        if (bakProbe == AtomicFatFile::FatProbeStatus::Regular && f_unlink(kNdsBootstrapBackupIni) != FR_OK)
+            return false;
     }
 
     char txJsonBuf[512]{};
@@ -776,14 +868,27 @@ bool PrepareNdsBootstrapLaunchSafe(const char* romPath, const char* savePath, bo
 
 NdsBootstrapRestoreStatus RestoreNdsBootstrapIniTx()
 {
-    AtomicFatFile::RecoverValidated(kNdsBootstrapGlobalIni, validateFatNonEmptyFile, nullptr);
-    AtomicFatFile::RecoverValidated(kNdsBootstrapBackupIni, validateFatNonEmptyFile, nullptr);
-
-    if (!hasAnyFileOrSidecar(kNdsBootstrapTxJson))
-        return NdsBootstrapRestoreStatus::Clean;
-
-    if (!AtomicFatFile::RecoverValidated(kNdsBootstrapTxJson, validateNdsBootstrapTxFatFile, nullptr))
+    if (AtomicFatFile::RecoverValidatedStatus(kNdsBootstrapGlobalIni, validateFatNonEmptyFile, nullptr) ==
+        AtomicFatFile::RecoverStatus::BlockedCorrupt)
+    {
         return NdsBootstrapRestoreStatus::FailedPreserveEvidence;
+    }
+    if (AtomicFatFile::RecoverValidatedStatus(kNdsBootstrapBackupIni, validateFatNonEmptyFile, nullptr) ==
+        AtomicFatFile::RecoverStatus::BlockedCorrupt)
+    {
+        return NdsBootstrapRestoreStatus::FailedPreserveEvidence;
+    }
+    if (AtomicFatFile::RecoverValidatedStatus(kNdsBootstrapTxJson, validateNdsBootstrapTxFatFile, nullptr) ==
+        AtomicFatFile::RecoverStatus::BlockedCorrupt)
+    {
+        return NdsBootstrapRestoreStatus::FailedPreserveEvidence;
+    }
+
+    const AtomicFatFile::FatProbeStatus txProbe = AtomicFatFile::ProbeFile(kNdsBootstrapTxJson);
+    if (txProbe == AtomicFatFile::FatProbeStatus::Error)
+        return NdsBootstrapRestoreStatus::FailedPreserveEvidence;
+    if (txProbe == AtomicFatFile::FatProbeStatus::Absent)
+        return NdsBootstrapRestoreStatus::Clean;
 
     File f;
     if (f.Open(kNdsBootstrapTxJson, FA_READ | FA_OPEN_EXISTING) != FR_OK)
@@ -797,23 +902,35 @@ NdsBootstrapRestoreStatus RestoreNdsBootstrapIniTx()
     std::string raw(sz, '\0');
     u32 bytesRead = 0;
     const bool readOk = (f.Read(raw.data(), sz, bytesRead) == FR_OK && bytesRead == sz);
-    f.Close();
-    if (!readOk)
+    if (f.Close() != FR_OK || !readOk)
         return NdsBootstrapRestoreStatus::FailedPreserveEvidence;
 
     NdsBootstrapTxRecord tx{};
     if (!parseNdsBootstrapTxJson(raw, tx))
         return NdsBootstrapRestoreStatus::FailedPreserveEvidence;
 
-    std::string liveSha;
-    const bool liveExists = isRegularFatFile(kNdsBootstrapGlobalIni);
-    if (liveExists && computeFatFileSha256Hex(kNdsBootstrapGlobalIni, liveSha))
+    const AtomicFatFile::FatProbeStatus liveProbe = AtomicFatFile::ProbeFile(kNdsBootstrapGlobalIni);
+    if (liveProbe == AtomicFatFile::FatProbeStatus::Error)
+        return NdsBootstrapRestoreStatus::FailedPreserveEvidence;
+    const bool liveExists = (liveProbe == AtomicFatFile::FatProbeStatus::Regular);
+    if (liveExists)
     {
+        std::string liveSha;
+        if (!computeFatFileSha256Hex(kNdsBootstrapGlobalIni, liveSha))
+            return NdsBootstrapRestoreStatus::FailedPreserveEvidence;
         if (liveSha != tx.stagedSha256)
         {
-            f_unlink(kNdsBootstrapBackupIni);
-            f_unlink(kNdsBootstrapTxJson);
-            return NdsBootstrapRestoreStatus::SkippedExternalModification;
+            if (!(tx.originalExisted && liveSha == tx.originalSha256))
+            {
+                const AtomicFatFile::FatProbeStatus bakProbe = AtomicFatFile::ProbeFile(kNdsBootstrapBackupIni);
+                if (bakProbe == AtomicFatFile::FatProbeStatus::Error)
+                    return NdsBootstrapRestoreStatus::FailedPreserveEvidence;
+                if (bakProbe == AtomicFatFile::FatProbeStatus::Regular && f_unlink(kNdsBootstrapBackupIni) != FR_OK)
+                    return NdsBootstrapRestoreStatus::FailedPreserveEvidence;
+                if (f_unlink(kNdsBootstrapTxJson) != FR_OK)
+                    return NdsBootstrapRestoreStatus::FailedPreserveEvidence;
+                return NdsBootstrapRestoreStatus::SkippedExternalModification;
+            }
         }
     }
 
@@ -827,17 +944,23 @@ NdsBootstrapRestoreStatus RestoreNdsBootstrapIniTx()
         std::string restoredSha;
         if (!computeFatFileSha256Hex(kNdsBootstrapGlobalIni, restoredSha) || restoredSha != tx.originalSha256)
             return NdsBootstrapRestoreStatus::FailedPreserveEvidence;
-        f_unlink(kNdsBootstrapBackupIni);
-        f_unlink(kNdsBootstrapTxJson);
+        if (f_unlink(kNdsBootstrapTxJson) != FR_OK)
+            return NdsBootstrapRestoreStatus::FailedPreserveEvidence;
+        if (f_unlink(kNdsBootstrapBackupIni) != FR_OK)
+            return NdsBootstrapRestoreStatus::FailedPreserveEvidence;
         return NdsBootstrapRestoreStatus::RestoredOriginal;
     }
 
-    if (liveExists)
-    {
-        f_unlink(kNdsBootstrapGlobalIni);
-    }
-    f_unlink(kNdsBootstrapBackupIni);
-    f_unlink(kNdsBootstrapTxJson);
+    if (liveExists && f_unlink(kNdsBootstrapGlobalIni) != FR_OK)
+        return NdsBootstrapRestoreStatus::FailedPreserveEvidence;
+
+    const AtomicFatFile::FatProbeStatus bakProbe = AtomicFatFile::ProbeFile(kNdsBootstrapBackupIni);
+    if (bakProbe == AtomicFatFile::FatProbeStatus::Error)
+        return NdsBootstrapRestoreStatus::FailedPreserveEvidence;
+    if (bakProbe == AtomicFatFile::FatProbeStatus::Regular && f_unlink(kNdsBootstrapBackupIni) != FR_OK)
+        return NdsBootstrapRestoreStatus::FailedPreserveEvidence;
+    if (f_unlink(kNdsBootstrapTxJson) != FR_OK)
+        return NdsBootstrapRestoreStatus::FailedPreserveEvidence;
     return NdsBootstrapRestoreStatus::RemovedStagedOriginalAbsent;
 }
 
@@ -927,9 +1050,20 @@ bool SaveAuraLaunchStateAtomic(const AuraLaunchState& state)
 {
     AtomicFatFile::EnsureParentDirectories(kLaunchStatePath);
 #if !defined(__NDS__)
-    std::string hostPath = HostFs::ResolvePath(kLaunchStatePath);
-    return aura_save_launch_state_atomic(hostPath.c_str(), &state);
-#else
+    const auto& faults = HostFs::MutableFaults();
+    const bool hasFault =
+        matchesFaultFilter(kLaunchStatePath, faults.failWriteContains) ||
+        matchesFaultFilter(kLaunchStatePath, faults.failSyncContains) ||
+        matchesFaultFilter(kLaunchStatePath, faults.failRenameContains) ||
+        matchesFaultFilter(kLaunchStatePath, faults.failStatContains) ||
+        matchesFaultFilter(".part", faults.failWriteContains) ||
+        matchesFaultFilter(".part", faults.failSyncContains);
+    if (!hasFault)
+    {
+        std::string hostPath = HostFs::ResolvePath(kLaunchStatePath);
+        return aura_save_launch_state_atomic(hostPath.c_str(), &state);
+    }
+#endif
     char jsonBuf[1024]{};
     if (!aura_serialize_launch_state_json(&state, jsonBuf, sizeof(jsonBuf)))
         return false;
@@ -939,96 +1073,154 @@ bool SaveAuraLaunchStateAtomic(const AuraLaunchState& state)
         static_cast<u32>(strlen(jsonBuf)),
         validateLaunchStateFile,
         nullptr);
-#endif
 }
 
-bool LoadAuraLaunchStatePeek(AuraLaunchState& outState)
+AuraLaunchPeekStatus LoadAuraLaunchStatePeekStatus(AuraLaunchState& outState)
 {
-#if !defined(__NDS__)
-    std::string hostPath = HostFs::ResolvePath(kLaunchStatePath);
-    return aura_peek_launch_state(hostPath.c_str(), &outState);
-#else
     memset(&outState, 0, sizeof(outState));
-    AtomicFatFile::RecoverValidated(kLaunchStatePath, validateLaunchStateFile, nullptr);
+#if !defined(__NDS__)
+    const auto& faults = HostFs::MutableFaults();
+    const bool hasFault =
+        matchesFaultFilter(kLaunchStatePath, faults.failReadContains) ||
+        matchesFaultFilter(kLaunchStatePath, faults.failStatContains) ||
+        matchesFaultFilter(kLaunchStatePath, faults.failUnlinkContains) ||
+        matchesFaultFilter(kLaunchStatePath, faults.failRenameContains) ||
+        matchesFaultFilter(kLaunchStatePath, faults.corruptReadExactPath);
+    if (!hasFault)
+    {
+        std::string hostPath = HostFs::ResolvePath(kLaunchStatePath);
+        return aura_peek_launch_state_status(hostPath.c_str(), &outState);
+    }
+#endif
+    LaunchValidateCtx valCtx{};
+    if (AtomicFatFile::RecoverValidatedStatus(kLaunchStatePath, validateLaunchStateFile, &valCtx) ==
+        AtomicFatFile::RecoverStatus::BlockedCorrupt)
+    {
+        if (valCtx.sawIoError)
+            return AURA_LAUNCH_PEEK_IO_ERROR;
+        return (AtomicFatFile::ProbeFile(kLaunchStatePath) == AtomicFatFile::FatProbeStatus::Regular)
+            ? AURA_LAUNCH_PEEK_CORRUPT
+            : AURA_LAUNCH_PEEK_IO_ERROR;
+    }
+
+    const AtomicFatFile::FatProbeStatus probe = AtomicFatFile::ProbeFile(kLaunchStatePath);
+    if (probe == AtomicFatFile::FatProbeStatus::Absent)
+        return AURA_LAUNCH_PEEK_MISSING;
+    if (probe == AtomicFatFile::FatProbeStatus::Error)
+        return AURA_LAUNCH_PEEK_IO_ERROR;
 
     File f;
     if (f.Open(kLaunchStatePath, FA_READ | FA_OPEN_EXISTING) != FR_OK)
-        return false;
+        return AURA_LAUNCH_PEEK_IO_ERROR;
     u32 sz = static_cast<u32>(f.GetSize());
     if (sz == 0 || sz >= 1024)
     {
         f.Close();
-        return false;
+        return AURA_LAUNCH_PEEK_CORRUPT;
     }
     char buf[1024]{};
     u32 bytesRead = 0;
     const bool readOk = (f.Read(buf, sz, bytesRead) == FR_OK && bytesRead == sz);
-    f.Close();
-    if (!readOk)
-        return false;
+    if (f.Close() != FR_OK || !readOk)
+        return AURA_LAUNCH_PEEK_IO_ERROR;
     buf[bytesRead < sizeof(buf) ? bytesRead : (sizeof(buf) - 1)] = '\0';
-    return aura_parse_launch_state_json(buf, &outState);
-#endif
+    return aura_parse_launch_state_json(buf, &outState)
+        ? AURA_LAUNCH_PEEK_OK
+        : AURA_LAUNCH_PEEK_CORRUPT;
+}
+
+bool LoadAuraLaunchStatePeek(AuraLaunchState& outState)
+{
+    return LoadAuraLaunchStatePeekStatus(outState) == AURA_LAUNCH_PEEK_OK;
 }
 
 bool AckAuraLaunchState()
 {
 #if !defined(__NDS__)
-    std::string hostPath = HostFs::ResolvePath(kLaunchStatePath);
-    return aura_ack_launch_state(hostPath.c_str());
-#else
+    const auto& faults = HostFs::MutableFaults();
+    const bool hasFault =
+        matchesFaultFilter(kLaunchStatePath, faults.failUnlinkContains) ||
+        matchesFaultFilter(kLaunchStatePath, faults.failStatContains);
+    if (!hasFault)
+    {
+        std::string hostPath = HostFs::ResolvePath(kLaunchStatePath);
+        return aura_ack_launch_state(hostPath.c_str());
+    }
+#endif
     const std::string partPath = std::string(kLaunchStatePath) + ".part";
     const std::string bakPath = std::string(kLaunchStatePath) + ".bak";
-    if (isRegularFatFile(partPath.c_str()))
-        f_unlink(partPath.c_str());
-    if (isRegularFatFile(bakPath.c_str()))
-        f_unlink(bakPath.c_str());
-    if (isRegularFatFile(kLaunchStatePath))
+    const AtomicFatFile::FatProbeStatus partProbe = AtomicFatFile::ProbeFile(partPath.c_str());
+    const AtomicFatFile::FatProbeStatus bakProbe = AtomicFatFile::ProbeFile(bakPath.c_str());
+    const AtomicFatFile::FatProbeStatus mainProbe = AtomicFatFile::ProbeFile(kLaunchStatePath);
+    if (partProbe == AtomicFatFile::FatProbeStatus::Error ||
+        bakProbe == AtomicFatFile::FatProbeStatus::Error ||
+        mainProbe == AtomicFatFile::FatProbeStatus::Error)
+    {
+        return false;
+    }
+    if (partProbe == AtomicFatFile::FatProbeStatus::Regular && f_unlink(partPath.c_str()) != FR_OK)
+        return false;
+    if (bakProbe == AtomicFatFile::FatProbeStatus::Regular && f_unlink(bakPath.c_str()) != FR_OK)
+        return false;
+    if (mainProbe == AtomicFatFile::FatProbeStatus::Regular)
         return f_unlink(kLaunchStatePath) == FR_OK;
     return true;
-#endif
 }
 
 bool LoadAndConsumeAuraLaunchState(AuraLaunchState& outState)
 {
-#if !defined(__NDS__)
-    std::string hostPath = HostFs::ResolvePath(kLaunchStatePath);
-    return aura_load_and_consume_launch_state(hostPath.c_str(), &outState);
-#else
-    const bool ok = LoadAuraLaunchStatePeek(outState);
-    if (ok || isRegularFatFile(kLaunchStatePath))
-        AckAuraLaunchState();
-    return ok;
-#endif
+    const AuraLaunchPeekStatus st = LoadAuraLaunchStatePeekStatus(outState);
+    if (st == AURA_LAUNCH_PEEK_OK)
+        return AckAuraLaunchState();
+    if (st == AURA_LAUNCH_PEEK_CORRUPT)
+        (void)quarantineCorruptLaunchState();
+    return false;
 }
 
 bool ConsumeLaunchStateAndCreditPlaytime(u32 playFrames, AuraLaunchState* outConsumedState)
 {
     AuraLaunchState st{};
-    if (!LoadAuraLaunchStatePeek(st))
-    {
-        AckAuraLaunchState();
+    const AuraLaunchPeekStatus peekStatus = LoadAuraLaunchStatePeekStatus(st);
+    if (peekStatus == AURA_LAUNCH_PEEK_MISSING)
         return false;
+    if (peekStatus == AURA_LAUNCH_PEEK_IO_ERROR)
+        return false;
+    if (peekStatus == AURA_LAUNCH_PEEK_CORRUPT)
+    {
+        (void)quarantineCorruptLaunchState();
+        return false;
+    }
+
+    const u32 effectiveFrames = (playFrames > 0u) ? playFrames : st.playFramesPending;
+    if (playFrames > 0u && st.playFramesPending != playFrames)
+    {
+        st.playFramesPending = playFrames;
+        if (!SaveAuraLaunchStateAtomic(st))
+            return false;
     }
 
     if (outConsumedState)
         *outConsumedState = st;
 
-    if (!st.valid || playFrames == 0 || st.gameCode[0] == '\0')
+    if (!st.valid || st.gameCode[0] == '\0')
     {
-        AckAuraLaunchState();
-        return true;
+        (void)quarantineCorruptLaunchState();
+        return false;
     }
 
-    u32 minutes = playFrames / 3600u;
+    if (effectiveFrames == 0u)
+    {
+        return AckAuraLaunchState();
+    }
+
+    u32 minutes = effectiveFrames / 3600u;
     if (minutes == 0)
         minutes = 1u;
 
     if (!RecordRasalopaPlaytimeSessionForProfile(st.uid8, st.gameCode, minutes, st.sessionId))
         return false;
 
-    AckAuraLaunchState();
-    return true;
+    return AckAuraLaunchState();
 }
 
 bool ProcessBootPlaytimeReturn(int argc, const char* const* argv, AuraLaunchState* outConsumedState)
