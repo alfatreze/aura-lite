@@ -19,7 +19,7 @@ export LIBTWL           ?= libs/libtwl
 
 NAME		:= 	LAUNCHER
 
-GAME_TITLE	:= Sakura Infinite
+GAME_TITLE	:= Aura Lite
 GAME_AUTHOR	:= Abel Santos / LNH team
 GAME_ICON	:= icon.bmp
 

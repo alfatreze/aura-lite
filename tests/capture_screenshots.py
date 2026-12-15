@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Headless real-emulator screenshot capture for Hydra Switcher and Sakura Infinite
+Headless real-emulator screenshot capture for Lumen and Aura Lite
 using melondsds_libretro.dylib via ctypes (zero external Python dependencies).
 """
 import argparse
@@ -14,7 +14,7 @@ import tempfile
 import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HYDRA_ROOT = os.path.join(os.path.dirname(ROOT), "hydra-switcher")
+LUMEN_ROOT = os.path.join(os.path.dirname(ROOT), "lumen")
 CORE_PATH = os.path.join(ROOT, "tools", "libretro", "melondsds_libretro.dylib")
 
 # Libretro constants
@@ -323,9 +323,9 @@ def make_fat_img(src_dir: str, img_path: str, size_sectors: int = 32768):
     subprocess.check_call([mkfatimg, "-t", src_dir, img_path, str(size_sectors)], stdout=subprocess.DEVNULL)
 
 
-def capture_hydra_screenshots():
-    hydra_nds = os.path.join(HYDRA_ROOT, "HYDRA_SWITCHER.nds")
-    out_dir = os.path.join(HYDRA_ROOT, "docs", "screenshots")
+def capture_lumen_screenshots():
+    lumen_nds = os.path.join(LUMEN_ROOT, "LUMEN_SWITCHER.nds")
+    out_dir = os.path.join(LUMEN_ROOT, "docs", "screenshots")
 
     def run_scenario(cfg_dict, out_name: str, extra_dummy_shells=(), post_steps=None):
         with tempfile.TemporaryDirectory() as td:
@@ -344,7 +344,7 @@ def capture_hydra_screenshots():
             make_fat_img(sd, img)
             emu = HeadlessMelonDS(os.path.join(td, "emu"))
             try:
-                emu.boot(hydra_nds, img)
+                emu.boot(lumen_nds, img)
                 emu.run_frames(95)
                 if post_steps:
                     post_steps(emu)
@@ -354,13 +354,13 @@ def capture_hydra_screenshots():
 
     picker_cfg = {
         "schema_version": 1,
-        "default_id": "sakura-infinite",
+        "default_id": "aura-lite",
         "menu_hotkey": "SELECT",
         "autoboot_mode": "menu",
         "countdown_sec": 2,
         "remember_last": False,
         "shells": [
-            {"id": "sakura-infinite", "name": "Sakura Infinite", "version": "dev-fed19a8", "family": "sakura_infinite", "nds_path": "/_switcher/shells/sakura-infinite/boot.nds", "loader_dir": "/_pico", "hotkey": "none", "enabled": True},
+            {"id": "aura-lite", "name": "Aura Lite", "version": "1.0.0", "family": "aura_lite", "nds_path": "/_switcher/shells/aura-lite/boot.nds", "loader_dir": "/_pico", "hotkey": "none", "enabled": True},
             {"id": "akmenu-next", "name": "AKMenu-Next", "version": "v3.2.0", "family": "akmenu_next", "nds_path": "/_switcher/shells/akmenu-next/boot.nds", "loader_dir": "/_pico", "hotkey": "A", "enabled": True},
             {"id": "pico-launcher", "name": "Pico-Launcher", "version": "v1.3.0", "family": "pico_launcher", "nds_path": "/_switcher/shells/pico-launcher/boot.nds", "loader_dir": "/_pico", "hotkey": "R", "enabled": True},
             {"id": "twilight-menu", "name": "TWiLight Menu++", "version": "v27.1.0", "family": "twilight_menu", "nds_path": "/_switcher/shells/twilight/boot.nds", "loader_dir": "/_nds", "hotkey": "Y", "enabled": True},
@@ -368,7 +368,7 @@ def capture_hydra_screenshots():
         ],
     }
     dummy_files = [
-        ("_switcher/shells/sakura-infinite/boot.nds", 690 * 1024),
+        ("_switcher/shells/aura-lite/boot.nds", 690 * 1024),
         ("_switcher/shells/akmenu-next/boot.nds", 412 * 1024),
         ("_switcher/shells/pico-launcher/boot.nds", 479 * 1024),
         ("_switcher/shells/twilight/boot.nds", 880 * 1024),
@@ -385,7 +385,7 @@ def capture_hydra_screenshots():
 
     countdown_cfg = {
         "schema_version": 1,
-        "default_id": "sakura-infinite",
+        "default_id": "aura-lite",
         "menu_hotkey": "SELECT",
         "autoboot_mode": "countdown",
         "countdown_sec": 3,
@@ -468,17 +468,17 @@ def build_rich_sakura_sd(sd_dir: str, theme: str = "sakura", dark_override: int 
     # Cheat database matching 0002 - Electroplankton (AENE)
     bfs.write_sample_cheat_db(os.path.join(sd_dir, "_pico", "usrcheat.dat"), os.path.join(roms_dir, "0002 - Electroplankton (USA).nds"))
 
-    # Hydra Switcher config so L+R+SELECT works seamlessly
-    os.makedirs(os.path.join(sd_dir, "_switcher", "shells", "sakura-infinite"), exist_ok=True)
-    shutil.copyfile(os.path.join(ROOT, "LAUNCHER.nds"), os.path.join(sd_dir, "_switcher", "shells", "sakura-infinite", "boot.nds"))
-    shutil.copyfile(os.path.join(HYDRA_ROOT, "HYDRA_SWITCHER.nds"), os.path.join(sd_dir, "_picoboot.nds"))
+    # Lumen Switcher config so L+R+SELECT works seamlessly
+    os.makedirs(os.path.join(sd_dir, "_switcher", "shells", "aura-lite"), exist_ok=True)
+    shutil.copyfile(os.path.join(ROOT, "LAUNCHER.nds"), os.path.join(sd_dir, "_switcher", "shells", "aura-lite", "boot.nds"))
+    shutil.copyfile(os.path.join(LUMEN_ROOT, "LUMEN_SWITCHER.nds"), os.path.join(sd_dir, "_picoboot.nds"))
     with open(os.path.join(sd_dir, "_switcher", "config.json"), "w") as f:
         json.dump({
             "schema_version": 1,
-            "default_id": "sakura-infinite",
+            "default_id": "aura-lite",
             "menu_hotkey": "SELECT",
             "autoboot_mode": "instant",
-            "shells": [{"id": "sakura-infinite", "name": "Sakura Infinite", "version": "dev", "family": "sakura_infinite", "nds_path": "/_switcher/shells/sakura-infinite/boot.nds", "loader_dir": "/_pico", "hotkey": "none", "enabled": True}],
+            "shells": [{"id": "aura-lite", "name": "Aura Lite", "version": "1.0.0", "family": "aura_lite", "nds_path": "/_switcher/shells/aura-lite/boot.nds", "loader_dir": "/_pico", "hotkey": "none", "enabled": True}],
         }, f, indent=2)
 
     d_today = pack_date(2026, 12, 15)
@@ -767,11 +767,11 @@ def capture_sakura_screenshots():
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--target", choices=["all", "hydra", "sakura"], default="all")
+    p.add_argument("--target", choices=["all", "lumen", "hydra", "aura-lite", "sakura"], default="all")
     args = p.parse_args()
-    if args.target in ("all", "hydra"):
-        capture_hydra_screenshots()
-    if args.target in ("all", "sakura"):
+    if args.target in ("all", "lumen", "hydra"):
+        capture_lumen_screenshots()
+    if args.target in ("all", "aura-lite", "sakura"):
         capture_sakura_screenshots()
 
 

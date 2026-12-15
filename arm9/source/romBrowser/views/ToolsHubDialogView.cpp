@@ -239,7 +239,7 @@ void ToolsHubDialogView::RefreshTileTexts()
     _tileLabels[3]->SetText("Kiosk Lock");
     _tileSubLabels[3]->SetText(s.kioskMode ? "Locked (ON)" : "Unlocked");
 
-    _tileLabels[4]->SetText("Hydra Boot");
+    _tileLabels[4]->SetText("Lumen Boot");
     _tileSubLabels[4]->SetText(_controller->HasMultiShellSwitcher() ? "Menu switcher" : "Not installed");
 
     _tileLabels[5]->SetText("Brightness");

@@ -1,13 +1,13 @@
 <div align="center">
 
-# Sakura Infinite (`Sakura♾️`)
+# Aura Lite
 
-**A 60 fps M3 Sakura & Nintendo 3DS-inspired launcher for DSpico, M3 DS Real, and Pico-Loader flashcarts.**
+**A 60 fps Aura-powered Nintendo DS launcher for DSpico, M3 DS Real, and Pico-Loader flashcarts.**
 
 <p>
-  <img src="docs/screenshots/01-home-grid-dark.png" width="240" alt="Sakura Infinite Twilight Grid" />
-  <img src="docs/screenshots/02-home-grid-light.png" width="240" alt="Sakura Infinite Light Mode" />
-  <img src="docs/screenshots/04-coverflow.png" width="240" alt="Sakura Infinite 3DS CoverFlow" />
+  <img src="docs/screenshots/01-home-grid-dark.png" width="240" alt="Aura Lite Twilight Grid" />
+  <img src="docs/screenshots/02-home-grid-light.png" width="240" alt="Aura Lite Light Mode" />
+  <img src="docs/screenshots/04-coverflow.png" width="240" alt="Aura Lite CoverFlow" />
 </p>
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-f48fb1.svg)](LICENSE)
@@ -17,7 +17,7 @@
 
 ---
 
-Sakura Infinite reimagines `LNH-team/pico-launcher` around the fluid stylus ergonomics of **M3 Sakura** and the playful polish of the **Nintendo 3DS Home Menu**. Browse huge ROM libraries with inertial flick-scrolling, inspect any title via a slide-left contextual drawer, juggle up to 4 save slots per game, sketch 16-page Game Notes, track playtime in a 3DS-style Activity Log, and jump straight to [Hydra Switcher](../hydra-switcher/README.md) with one chord.
+**Aura Lite** reimagines `LNH-team/pico-launcher` around fluid stylus ergonomics, tactile Aura 2.0 surfaces, and the playful polish of the 3DS HOME Menu — tuned to run buttery smooth inside the original DS's 4 MB RAM. Browse huge ROM libraries with inertial flick-scrolling, inspect any title via a slide-left contextual drawer, juggle up to 4 save slots per game, sketch 16-page Game Notes, track playtime in an Activity Log, and jump straight to [Lumen](../lumen/README.md) with one chord.
 
 > **Looking for build steps, button chords, JSON schemas, or the emulator test harness?** See the [**Technical Reference (`docs/TECHNICAL.md`)**](docs/TECHNICAL.md).
 
@@ -78,12 +78,12 @@ Every tool works offline right on original DS (NTR) as well as DSi & 3DS (TWL):
 
 ## Quick Start
 
-### Option A — One-Click Setup via DS Doctor (Recommended)
-1. Open **[DS Doctor](../ds-doctor/README.md)** on macOS and insert your **DSpico**, **M3 DS Real**, or compatible Pico-Loader microSD card.
-2. Open the **Hydra Switcher** tab and click **Install / Add Sakura Infinite** — DS Doctor automatically installs Pico-Loader, `HYDRA_SWITCHER.nds`, Sakura Infinite, and all 10+ built-in themes.
+### Option A — One-Click Setup via Aura Lens (Recommended)
+1. Open **[Aura Lens](../aura-lens/README.md)** on macOS and insert your **DSpico**, **M3 DS Real**, or compatible Pico-Loader microSD card.
+2. Open the **Lumen Switcher** tab and click **Install / Add Aura Lite** — Aura Lens automatically installs Pico-Loader, `LUMEN_SWITCHER.nds`, Aura Lite, and all 12 built-in themes.
 
 ### Option B — Manual SD Card Install
-1. Copy `LAUNCHER.nds` to your flashcart boot location (for example `/_picoboot.nds` on DSpico/M3DS Real or `/_switcher/shells/sakura-infinite/boot.nds` when paired with Hydra Switcher).
+1. Copy `LAUNCHER.nds` to your flashcart boot location (for example `/_picoboot.nds` on DSpico/M3DS Real or `/_switcher/shells/aura-lite/boot.nds` when paired with Lumen).
 2. Copy `_pico/themes/` onto `/_pico/themes/` on your microSD root.
 3. Place your `.nds` games in `/roms/nds/` and optional 128×96 8bpp covers in `/_pico/covers/nds/<GAME_CODE>.bmp`.
 
@@ -91,5 +91,5 @@ Every tool works offline right on original DS (NTR) as well as DSi & 3DS (TWL):
 
 ## License
 
-Sakura Infinite is licensed under the **Apache License, Version 2.0** — see [LICENSE](LICENSE) and [NOTICE](NOTICE).  
+Aura Lite is licensed under the **Apache License, Version 2.0** — see [LICENSE](LICENSE) and [NOTICE](NOTICE).  
 Derived from `LNH-team/pico-launcher` (zlib License, preserved in [licenses/pico-launcher.txt](licenses/pico-launcher.txt)).

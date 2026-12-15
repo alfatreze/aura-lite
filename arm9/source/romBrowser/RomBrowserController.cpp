@@ -592,7 +592,9 @@ bool RomBrowserController::HasMultiShellSwitcher() const
     FILINFO fi;
     if (f_stat("/_switcher/config.json", &fi) != FR_OK)
         return false;
-    return (f_stat("/_picoboot.nds", &fi) == FR_OK) || (f_stat("/boot.nds", &fi) == FR_OK);
+    return (f_stat("/LUMEN_SWITCHER.nds", &fi) == FR_OK) ||
+           (f_stat("/_picoboot.nds", &fi) == FR_OK) ||
+           (f_stat("/boot.nds", &fi) == FR_OK);
 }
 
 bool RomBrowserController::LaunchMultiShellSwitcher()
@@ -600,12 +602,14 @@ bool RomBrowserController::LaunchMultiShellSwitcher()
     if (!HasMultiShellSwitcher())
     {
         gUiSoundService.Play(UiSound::Cancel);
-        ShowToast("Hydra Switcher not installed");
+        ShowToast("Lumen not installed");
         return false;
     }
 
-    const char* switcherPath = "/_picoboot.nds";
+    const char* switcherPath = "/LUMEN_SWITCHER.nds";
     FILINFO fi;
+    if (f_stat(switcherPath, &fi) != FR_OK)
+        switcherPath = "/_picoboot.nds";
     if (f_stat(switcherPath, &fi) != FR_OK)
         switcherPath = "/boot.nds";
 
@@ -629,7 +633,7 @@ bool RomBrowserController::LaunchMultiShellSwitcher()
     pload_setCheatData(nullptr);
 
     gUiSoundService.Play(UiSound::DrawerSlide);
-    ShowToast("Opening Hydra Switcher...");
+    ShowToast("Opening Lumen...");
     gProcessManager.Goto<PicoLoaderProcess>();
     return true;
 }

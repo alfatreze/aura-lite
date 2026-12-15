@@ -1,4 +1,4 @@
-# Sakura Infinite — Technical Documentation
+# Aura Lite — Technical Documentation
 
 For product overview and screenshots, see [`../README.md`](../README.md).
 
@@ -6,10 +6,10 @@ For product overview and screenshots, see [`../README.md`](../README.md).
 
 ## Architecture Overview
 
-Sakura Infinite builds with **BlocksDS** (`arm-none-eabi-gcc`, `libtwl`, `libnds`, `FatFs R0.13c`, `ArduinoJson`) targeting ARM9 + ARM7 dual-CPU execution on Nintendo DS, DSi, and 3DS hardware.
+Aura Lite builds with **BlocksDS** (`arm-none-eabi-gcc`, `libtwl`, `libnds`, `FatFs R0.13c`, `ArduinoJson`) targeting ARM9 + ARM7 dual-CPU execution on Nintendo DS, DSi, and 3DS hardware.
 
 ```text
-sakura-infinite/
+aura-lite/
 ├── arm9/source/
 │   ├── App.cpp                    # Mainloop, VRAM bank mapping, 3D petal compositor, dialog host
 │   ├── globalHeap.cpp             # TLSF allocator with lazy pre-main() init & RTOS thread guard
@@ -36,9 +36,9 @@ sakura-infinite/
 | :--- | :--- |
 | **Stylus Drag / Flick** | Kinetic 60 fps inertial scroll across Grid, List, and CoverFlow |
 | **Swipe Left / `Y`** | Open contextual Game Drawer (Launch, Save Slot, Backup, Cheats, Favorite, Manual, Gift Wrap, Hide) |
-| **`L + R + SELECT`** | Jump directly to **Hydra Switcher** (writes `/_switcher/force_menu` and chainloads `/_picoboot.nds` or `/boot.nds`) |
+| **`L + R + SELECT`** | Jump directly to **Lumen** (writes `/_switcher/force_menu` and chainloads `/LUMEN_SWITCHER.nds`, `/_picoboot.nds`, or `/boot.nds`) |
 | **`L + R + START`** | Toggle **Kiosk Lock** (persists in `_pico/settings.json`) |
-| **`L + X`** | Open 16-page **Sakura Game Notes** (`/_pico/notes/note_01..16.bmp`) |
+| **`L + X`** | Open 16-page **Game Notes** (`/_pico/notes/note_01..16.bmp`) |
 | **`L + A`** | Open **3DS Activity Log** (Most Played, Recent, 14-day bar chart) |
 | **`L + SELECT`** | Open Touch **Search Keyboard** (`ABC` / `123` + live filename filter) |
 | **`L + Y`** | Cycle hardware backlight brightness (DS Lite / DSi) |
@@ -57,7 +57,7 @@ sakura-infinite/
 
 ```text
 SD:/
-├── _picoboot.nds                  # LAUNCHER.nds (or HYDRA_SWITCHER.nds when multi-booting)
+├── _picoboot.nds                  # LAUNCHER.nds (or LUMEN_SWITCHER.nds when multi-booting)
 ├── _pico/
 │   ├── settings.json              # Persisted preferences, favorites, recentFiles, gameMeta, dailyLog
 │   ├── usrcheat.dat               # R4 cheat database
@@ -89,14 +89,14 @@ make clean && make -j8
 
 ## Dual-Layer Test Harness
 
-Sakura Infinite ships two complementary test layers under [`tests/`](../tests/):
+Aura Lite ships two complementary test layers under [`tests/`](../tests/):
 
 1. **Layer 1 — Native C++20 Host Suite (`make test`)**
    - Compiles core logic (`KineticScroller`, `Animator`, `InputRepeater`, `JsonAppSettingsSerializer`, `SdFolder`, `StringUtil`, `UsrCheatRepository`, `ThemeRepository`, `RomBrowserController`) natively with `-fsanitize=address,undefined` against FatFs/NDS shims.
-   - Runs **28 unit & 3-persona end-to-end journey tests** (`tests/build/sakura_tests`).
+   - Runs **30 unit & 3-persona end-to-end journey tests** (`tests/build/sakura_tests`).
 2. **Layer 2 — Headless Real-Emulator Suite (`capture_screenshots.py` & `make emu`)**
    - `tests/build_fixture_sd.py` builds a synthetic FAT32 DLDI disk image (`dldi.img`) with pixel-art NDS ROMs, `usrcheat.dat`, manuals, covers, and notes.
-   - `tests/capture_screenshots.py` drives the real `melondsds_libretro.dylib` ARM9/ARM7 core headlessly via `ctypes`, simulating D-pad, chords, and cold boots to verify zero data aborts and render all 14 feature PNGs under `docs/screenshots/`.
+   - `tests/capture_screenshots.py` drives the real `melondsds_libretro.dylib` ARM9/ARM7 core headlessly via `ctypes`, simulating D-pad, chords, and cold boots to verify zero data aborts and render all 17 feature PNGs under `docs/screenshots/`.
 
 ---
 
