@@ -6,8 +6,9 @@ void dsisd_init();
 extern "C" {
 #endif
 
-void dsisd_readSectors(void* buffer, u32 sector, u32 count);
-void dsisd_writeSectors(const void* buffer, u32 sector, u32 count);
+u32 dsisd_readSectors(void* buffer, u32 sector, u32 count);
+u32 dsisd_writeSectors(const void* buffer, u32 sector, u32 count);
+u32 dsisd_sync(void);
 
 #ifdef __cplusplus
 }

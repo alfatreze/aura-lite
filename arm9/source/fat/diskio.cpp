@@ -96,13 +96,11 @@ static void gbaIrq(u32 mask)
 {
     if (pdrv == DEV_FAT)
     {
-        dldi_readSectors(buff, sector, count);
-        return RES_OK;
+        return dldi_readSectors(buff, sector, count) ? RES_OK : RES_ERROR;
     }
     else if (Environment::IsDsiMode() && pdrv == DEV_SD)
     {
-        dsisd_readSectors(buff, sector, count);
-        return RES_OK;
+        return dsisd_readSectors(buff, sector, count) == 0u ? RES_OK : RES_ERROR;
     }
     else if (pdrv == DEV_PC)
     {
@@ -112,6 +110,7 @@ static void gbaIrq(u32 mask)
     }
     else if (pdrv == DEV_PC2)
     {
+        DRESULT result = RES_OK;
         rtos_lockMutex(&sSemihostingMutex);
         {
             rtos_clearEvent(&sSemihostingCommandDoneEvent);
@@ -123,12 +122,15 @@ static void gbaIrq(u32 mask)
             rtos_waitEvent(&sSemihostingCommandDoneEvent, false, true);
             if (*(vu16*)(agbMem + 0x10000) != 0xAA)
             {
-                return RES_ERROR;
+                result = RES_ERROR;
             }
-            memcpy(buff, (const void*)(agbMem + 0x10020), count * 512);
+            else
+            {
+                memcpy(buff, (const void*)(agbMem + 0x10020), count * 512);
+            }
         }
         rtos_unlockMutex(&sSemihostingMutex);
-        return RES_OK;
+        return result;
     }
 
     return RES_PARERR;
@@ -149,13 +151,17 @@ static void gbaIrq(u32 mask)
 {
     if (pdrv == DEV_FAT)
     {
-        dldi_writeSectors(buff, sector, count);
-        return RES_OK;
+        return dldi_writeSectors(buff, sector, count) ? RES_OK : RES_ERROR;
     }
     else if (Environment::IsDsiMode() && pdrv == DEV_SD)
     {
-        dsisd_writeSectors(buff, sector, count);
-        return RES_OK;
+        constexpr u32 kSdmmcErrWriteProt = 22u; // SDMMC_ERR_WRITE_PROT
+        const u32 err = dsisd_writeSectors(buff, sector, count);
+        if (err == 0u)
+            return RES_OK;
+        if (err == kSdmmcErrWriteProt)
+            return RES_WRPRT;
+        return RES_ERROR;
     }
     else if (pdrv == DEV_PC)
     {
@@ -199,12 +205,46 @@ static void gbaIrq(u32 mask)
 /* Miscellaneous Functions                                               */
 /*-----------------------------------------------------------------------*/
 
+static bool isValidDrive(BYTE pdrv)
+{
+    return pdrv == DEV_FAT
+        || (Environment::IsDsiMode() && pdrv == DEV_SD)
+        || pdrv == DEV_PC
+        || pdrv == DEV_PC2;
+}
+
  DRESULT disk_ioctl (
     BYTE pdrv,		/* Physical drive nmuber (0..) */
     BYTE cmd,		/* Control code */
     void *buff		/* Buffer to send/receive control data */
 )
 {
-    return RES_OK;
+    if (!isValidDrive(pdrv))
+        return RES_PARERR;
+
+    switch (cmd)
+    {
+        case CTRL_SYNC:
+            if (pdrv == DEV_FAT)
+                return dldi_sync() ? RES_OK : RES_ERROR;
+            if (pdrv == DEV_SD)
+                return dsisd_sync() == 0u ? RES_OK : RES_ERROR;
+            return RES_OK;
+
+        case GET_SECTOR_SIZE:
+            if (!buff)
+                return RES_PARERR;
+            *static_cast<WORD*>(buff) = 512;
+            return RES_OK;
+
+        case GET_BLOCK_SIZE:
+            if (!buff)
+                return RES_PARERR;
+            *static_cast<DWORD*>(buff) = 1;
+            return RES_OK;
+
+        default:
+            return RES_PARERR;
+    }
 }
 

@@ -6,8 +6,9 @@ bool dldi_init();
 extern "C" {
 #endif
 
-void dldi_readSectors(void* buffer, u32 sector, u32 count);
-void dldi_writeSectors(const void* buffer, u32 sector, u32 count);
+bool dldi_readSectors(void* buffer, u32 sector, u32 count);
+bool dldi_writeSectors(const void* buffer, u32 sector, u32 count);
+bool dldi_sync(void);
 
 #ifdef __cplusplus
 }

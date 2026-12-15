@@ -79,6 +79,8 @@ typedef struct
     DWORD dir_sect;
     BYTE* dir_ptr;
     void* _hostFp;
+    char _dsPath[256];
+    bool _corruptRead;
 } FIL;
 
 typedef struct

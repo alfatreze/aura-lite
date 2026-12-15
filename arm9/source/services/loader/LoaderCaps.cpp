@@ -4,6 +4,7 @@
 #include "aura/aura_resolve_save.h"
 #include "core/mini-printf.h"
 #include "core/StringUtil.h"
+#include "fat/AtomicFatFile.h"
 #include "fat/File.h"
 
 #if !defined(__NDS__)
@@ -29,131 +30,24 @@ namespace
             f_mkdir(dir);
     }
 
-    void ensureParentDirs(const char* filePath)
-    {
-        if (!filePath)
-            return;
-        char buf[260]{};
-        size_t len = strlen(filePath);
-        if (len == 0 || len >= sizeof(buf))
-            return;
-        memcpy(buf, filePath, len + 1);
-
-        for (size_t i = 1; i < len; ++i)
-        {
-            if (buf[i] == '/')
-            {
-                buf[i] = '\0';
-                ensureDirIfMissing(buf);
-                buf[i] = '/';
-            }
-        }
-    }
-
-    bool atomicCopyFatFile(const char* srcPath, const char* dstPath)
-    {
-        File src;
-        if (src.Open(srcPath, FA_READ | FA_OPEN_EXISTING) != FR_OK)
-            return false;
-        u32 total = src.GetSize();
-        if (total == 0 || total > 64 * 1024)
-            return false;
-
-        std::vector<u8> buf(total);
-        if (!src.ReadExact(buf.data(), total))
-            return false;
-        src.Close();
-
-        char tmpPath[260]{};
-        mini_snprintf(tmpPath, sizeof(tmpPath), "%s.tmp", dstPath);
-        {
-            File tmp;
-            if (tmp.Open(tmpPath, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
-                return false;
-            u32 wrote = 0;
-            if (tmp.Write(buf.data(), total, wrote) != FR_OK || wrote != total)
-            {
-                tmp.Close();
-                f_unlink(tmpPath);
-                return false;
-            }
-            tmp.Sync();
-        }
-        FILINFO existing{};
-        if (f_stat(dstPath, &existing) == FR_OK)
-            f_unlink(dstPath);
-        if (f_rename(tmpPath, dstPath) != FR_OK)
-        {
-            f_unlink(tmpPath);
-            return false;
-        }
-        return true;
-    }
-
-    bool atomicWriteFatString(const char* dstPath, const char* data, u32 len)
-    {
-        ensureParentDirs(dstPath);
-        char partPath[280]{};
-        char bakPath[280]{};
-        mini_snprintf(partPath, sizeof(partPath), "%s.part", dstPath);
-        mini_snprintf(bakPath, sizeof(bakPath), "%s.bak", dstPath);
-        {
-            File f;
-            if (f.Open(partPath, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
-                return false;
-            u32 wrote = 0;
-            if (len > 0 && (f.Write(data, len, wrote) != FR_OK || wrote != len))
-            {
-                f.Close();
-                f_unlink(partPath);
-                return false;
-            }
-            f.Sync();
-        }
-
-        FILINFO existing{};
-        const bool hadOrig = (f_stat(dstPath, &existing) == FR_OK);
-        if (hadOrig)
-        {
-            FILINFO bakSt{};
-            if (f_stat(bakPath, &bakSt) == FR_OK)
-                f_unlink(bakPath);
-            if (f_rename(dstPath, bakPath) != FR_OK)
-            {
-                f_unlink(partPath);
-                return false;
-            }
-        }
-        if (f_rename(partPath, dstPath) != FR_OK)
-        {
-            if (hadOrig)
-                f_rename(bakPath, dstPath);
-            f_unlink(partPath);
-            return false;
-        }
-        if (hadOrig)
-            f_unlink(bakPath);
-        return true;
-    }
-
 #if defined(__NDS__)
-    void recoverAtomicFatFile(const char* dstPath)
+    bool validateLaunchStateFile(const char* path, void*)
     {
-        char partPath[280]{};
-        char bakPath[280]{};
-        mini_snprintf(partPath, sizeof(partPath), "%s.part", dstPath);
-        mini_snprintf(bakPath, sizeof(bakPath), "%s.bak", dstPath);
-
-        FILINFO st{};
-        if (f_stat(partPath, &st) == FR_OK)
-            f_unlink(partPath);
-
-        const bool dstExists = (f_stat(dstPath, &st) == FR_OK);
-        const bool bakExists = (f_stat(bakPath, &st) == FR_OK);
-        if (!dstExists && bakExists)
-            f_rename(bakPath, dstPath);
-        else if (dstExists && bakExists)
-            f_unlink(bakPath);
+        File f;
+        if (f.Open(path, FA_READ | FA_OPEN_EXISTING) != FR_OK)
+            return false;
+        u32 sz = static_cast<u32>(f.GetSize());
+        if (sz == 0 || sz >= 1024)
+            return false;
+        char buf[1024]{};
+        u32 bytesRead = 0;
+        if (f.Read(buf, sz, bytesRead) != FR_OK || bytesRead != sz)
+            return false;
+        if (f.Close() != FR_OK)
+            return false;
+        buf[bytesRead < sizeof(buf) ? bytesRead : (sizeof(buf) - 1)] = '\0';
+        AuraLaunchState parsed{};
+        return aura_parse_launch_state_json(buf, &parsed);
     }
 #endif
 
@@ -243,7 +137,7 @@ namespace
             if (n > 0) out.append(lineBuf, static_cast<size_t>(n));
         }
 
-        return atomicWriteFatString(playtimePath, out.data(), static_cast<u32>(out.size()));
+        return AtomicFatFile::WriteValidated(playtimePath, out.data(), static_cast<u32>(out.size()));
     }
 
     u32 loadPlaytimeFromPath(const char* playtimePath, const char* gameCode)
@@ -332,7 +226,7 @@ bool PrepareNdsBootstrapLaunchSafe(const char* romPath, const char* savePath, bo
     FILINFO stBak{};
     if (f_stat(kGlobalIni, &stGlobal) == FR_OK && f_stat(kBackupIni, &stBak) != FR_OK)
     {
-        if (!atomicCopyFatFile(kGlobalIni, kBackupIni))
+        if (!AtomicFatFile::CopyAndVerify(kGlobalIni, kBackupIni))
             return false;
     }
 
@@ -354,7 +248,7 @@ bool PrepareNdsBootstrapLaunchSafe(const char* romPath, const char* savePath, bo
     if (len <= 0 || len >= static_cast<int>(sizeof(iniBuf)))
         return false;
 
-    return atomicWriteFatString(kGlobalIni, iniBuf, static_cast<u32>(len));
+    return AtomicFatFile::WriteValidated(kGlobalIni, iniBuf, static_cast<u32>(len));
 }
 
 bool RecordRasalopaPlaytimeSession(const char* gameCode, u32 durationMinutes)
@@ -383,7 +277,7 @@ u32 LoadRasalopaPlaytimeTotalForProfile(const char* uid8, const char* gameCode)
 
 bool SaveAuraLaunchStateAtomic(const AuraLaunchState& state)
 {
-    ensureParentDirs(kLaunchStatePath);
+    AtomicFatFile::EnsureParentDirectories(kLaunchStatePath);
 #if !defined(__NDS__)
     std::string hostPath = HostFs::ResolvePath(kLaunchStatePath);
     return aura_save_launch_state_atomic(hostPath.c_str(), &state);
@@ -391,7 +285,12 @@ bool SaveAuraLaunchStateAtomic(const AuraLaunchState& state)
     char jsonBuf[1024]{};
     if (!aura_serialize_launch_state_json(&state, jsonBuf, sizeof(jsonBuf)))
         return false;
-    return atomicWriteFatString(kLaunchStatePath, jsonBuf, static_cast<u32>(strlen(jsonBuf)));
+    return AtomicFatFile::WriteValidated(
+        kLaunchStatePath,
+        jsonBuf,
+        static_cast<u32>(strlen(jsonBuf)),
+        validateLaunchStateFile,
+        nullptr);
 #endif
 }
 
@@ -402,7 +301,7 @@ bool LoadAndConsumeAuraLaunchState(AuraLaunchState& outState)
     return aura_load_and_consume_launch_state(hostPath.c_str(), &outState);
 #else
     memset(&outState, 0, sizeof(outState));
-    recoverAtomicFatFile(kLaunchStatePath);
+    AtomicFatFile::RecoverValidated(kLaunchStatePath, validateLaunchStateFile, nullptr);
 
     File f;
     if (f.Open(kLaunchStatePath, FA_READ | FA_OPEN_EXISTING) != FR_OK)
@@ -490,7 +389,7 @@ bool PreparePicoLoaderNdsLaunch(
 
     if (!isOwner && outSavePath[0] != '\0')
     {
-        ensureParentDirs(outSavePath);
+        AtomicFatFile::EnsureParentDirectories(outSavePath);
     }
 
     AuraLaunchState state{};

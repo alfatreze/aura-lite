@@ -4,7 +4,8 @@ typedef enum
 {
     DLDI_IPC_CMD_SETUP,
     DLDI_IPC_CMD_READ_SECTORS,
-    DLDI_IPC_CMD_WRITE_SECTORS
+    DLDI_IPC_CMD_WRITE_SECTORS,
+    DLDI_IPC_CMD_CLEAR_STATUS
 } DldiIpcCommand;
 
 typedef struct alignas(32)

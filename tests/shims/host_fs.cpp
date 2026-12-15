@@ -26,6 +26,17 @@ namespace
     std::mutex sFsMutex;
     std::string sRoot = "/tmp/sakura_host_fs";
     std::string sCwd = "/";
+    HostFs::FaultConfig sFaults{};
+
+    bool matchesFilter(const char* path, const char* substr)
+    {
+        return path && substr && substr[0] != '\0' && strstr(path, substr) != nullptr;
+    }
+
+    bool matchesExactPath(const char* path, const char* exact)
+    {
+        return path && exact && exact[0] != '\0' && strcmp(path, exact) == 0;
+    }
 
     std::string normalizeDsPath(const char* dsPath)
     {
@@ -111,6 +122,17 @@ namespace HostFs
         std::lock_guard<std::mutex> lock(sFsMutex);
         sCwd = dsPath.empty() ? "/" : dsPath;
     }
+
+    void ResetFaults()
+    {
+        std::lock_guard<std::mutex> lock(sFsMutex);
+        sFaults = FaultConfig{};
+    }
+
+    FaultConfig& MutableFaults()
+    {
+        return sFaults;
+    }
 }
 
 static std::string resolvePathLocked(const char* dsPath)
@@ -173,6 +195,9 @@ FRESULT File::Open(const TCHAR* path, BYTE mode)
     _file.flag = mode;
     _file.err = 0;
     _file.fptr = 0;
+    strncpy(_file._dsPath, path, sizeof(_file._dsPath) - 1);
+    _file._dsPath[sizeof(_file._dsPath) - 1] = '\0';
+    _file._corruptRead = wantRead && !wantWrite && matchesExactPath(path, sFaults.corruptReadExactPath);
     fseek(fp, 0, SEEK_END);
     _file.obj.objsize = static_cast<FSIZE_t>(ftell(fp));
     fseek(fp, 0, SEEK_SET);
@@ -206,6 +231,8 @@ FRESULT File::Close()
         fclose(static_cast<FILE*>(_file._hostFp));
         _file._hostFp = nullptr;
     }
+    _file._dsPath[0] = '\0';
+    _file._corruptRead = false;
     return FR_OK;
 }
 
@@ -214,9 +241,13 @@ FRESULT File::Read(void* buff, u32 count, u32& bytesRead)
     bytesRead = 0;
     if (!_file._hostFp)
         return FR_INVALID_OBJECT;
+    if (matchesFilter(_file._dsPath, sFaults.failReadContains))
+        return sFaults.readError;
     size_t n = fread(buff, 1, count, static_cast<FILE*>(_file._hostFp));
     bytesRead = static_cast<u32>(n);
     _file.fptr += bytesRead;
+    if (_file._corruptRead && bytesRead > 0 && buff)
+        static_cast<u8*>(buff)[0] ^= 0x5Au;
     if (ferror(static_cast<FILE*>(_file._hostFp)))
         return FR_DISK_ERR;
     return FR_OK;
@@ -233,6 +264,8 @@ FRESULT File::Write(const void* buff, u32 count, u32& bytesWritten)
     bytesWritten = 0;
     if (!_file._hostFp)
         return FR_INVALID_OBJECT;
+    if (matchesFilter(_file._dsPath, sFaults.failWriteContains))
+        return sFaults.writeError;
     size_t n = fwrite(buff, 1, count, static_cast<FILE*>(_file._hostFp));
     bytesWritten = static_cast<u32>(n);
     _file.fptr += bytesWritten;
@@ -268,6 +301,8 @@ FRESULT File::Sync()
 {
     if (!_file._hostFp)
         return FR_INVALID_OBJECT;
+    if (matchesFilter(_file._dsPath, sFaults.failSyncContains))
+        return sFaults.syncError;
     return fflush(static_cast<FILE*>(_file._hostFp)) == 0 ? FR_OK : FR_DISK_ERR;
 }
 
@@ -396,6 +431,8 @@ FRESULT f_mkdir(const TCHAR* path)
 FRESULT f_unlink(const TCHAR* path)
 {
     std::lock_guard<std::mutex> lock(sFsMutex);
+    if (matchesFilter(path, sFaults.failUnlinkContains))
+        return sFaults.unlinkError;
     std::string hostPath = resolvePathLocked(path);
     if (unlink(hostPath.c_str()) != 0)
     {
@@ -408,6 +445,11 @@ FRESULT f_unlink(const TCHAR* path)
 FRESULT f_rename(const TCHAR* path_old, const TCHAR* path_new)
 {
     std::lock_guard<std::mutex> lock(sFsMutex);
+    if (matchesFilter(path_old, sFaults.failRenameContains) ||
+        matchesFilter(path_new, sFaults.failRenameContains))
+    {
+        return sFaults.renameError;
+    }
     std::string oldHost = resolvePathLocked(path_old);
     std::string newHost = resolvePathLocked(path_new);
     if (rename(oldHost.c_str(), newHost.c_str()) != 0)

@@ -3,7 +3,8 @@
 typedef enum
 {
     DSI_SD_IPC_CMD_READ_SECTORS,
-    DSI_SD_IPC_CMD_WRITE_SECTORS
+    DSI_SD_IPC_CMD_WRITE_SECTORS,
+    DSI_SD_IPC_CMD_SYNC
 } DsiSdIpcCommand;
 
 typedef struct alignas(32)

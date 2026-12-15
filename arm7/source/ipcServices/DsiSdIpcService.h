@@ -9,6 +9,7 @@ class DsiSdIpcService : public ThreadIpcService
 
     void ReadSectors(const dsisd_ipc_cmd_t* cmd) const;
     void WriteSectors(const dsisd_ipc_cmd_t* cmd) const;
+    void Sync(const dsisd_ipc_cmd_t* cmd) const;
 
 public:
     DsiSdIpcService()

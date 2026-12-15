@@ -12,6 +12,14 @@
 #pragma pop_macro("snprintf")
 #include "core/String.h"
 
+enum class MoveSaveOutcome : u8
+{
+    Failed = 0,
+    Copied,
+    Moved,
+    MovedSourceRetained
+};
+
 struct SharedSaveStatus
 {
     bool isDsiWare = false;
@@ -64,6 +72,16 @@ public:
         const char* romPath,
         char* outPath,
         size_t outPathSize);
+
+    static MoveSaveOutcome CopyOrMoveDsSaveDetailed(
+        const char* romPath,
+        const char* gameCode,
+        const char* fromUid,
+        const char* toUid,
+        bool moveFile);
+
+    static MoveSaveOutcome GetLastMoveResult();
+    static const char* FormatMoveSaveOutcome(MoveSaveOutcome outcome);
 
     static bool CopyOrMoveDsSaveBetweenProfiles(
         const char* romPath,

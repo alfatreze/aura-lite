@@ -13,11 +13,10 @@
 #include "DualScreenBitmapDisplay.h"
 #include "ViewerRequest.h"
 #include "GameNotesProcess.h"
+#include "GameNotesStorage.h"
 
 namespace
 {
-    constexpr u32 BMP_HEADER_SIZE = 14 + 40 + 16 * 4; // 118 bytes
-
     struct NoteToolBtn
     {
         u8 id;
@@ -39,25 +38,6 @@ namespace
         { 9, 184, 200 }, // Next page
         { 10, 204, 252 }, // Save & OK
     };
-
-    void writeLe16(u8* p, u16 v)
-    {
-        p[0] = static_cast<u8>(v & 0xFF);
-        p[1] = static_cast<u8>((v >> 8) & 0xFF);
-    }
-
-    void writeLe32(u8* p, u32 v)
-    {
-        p[0] = static_cast<u8>(v & 0xFF);
-        p[1] = static_cast<u8>((v >> 8) & 0xFF);
-        p[2] = static_cast<u8>((v >> 16) & 0xFF);
-        p[3] = static_cast<u8>((v >> 24) & 0xFF);
-    }
-
-    void makeNotePath(int pageIdx, char* outPath, u32 maxLen)
-    {
-        mini_snprintf(outPath, maxLen, "/_pico/notes/note_%02d.bmp", pageIdx + 1);
-    }
 }
 
 GameNotesProcess::GameNotesProcess(IAppSettingsService& appSettingsService)
@@ -120,9 +100,9 @@ void GameNotesProcess::ScanExistingPages()
     for (int i = 0; i < PAGE_COUNT; ++i)
     {
         char path[48];
-        makeNotePath(i, path, sizeof(path));
-        FILINFO fi;
-        _pageUsed[i] = (f_stat(path, &fi) == FR_OK && fi.fsize >= BMP_HEADER_SIZE + CANVAS_BYTES);
+        GameNotesStorage::BuildNotePath(i, path, sizeof(path));
+        GameNotesStorage::RecoverNoteBmp(path);
+        _pageUsed[i] = GameNotesStorage::ValidateNoteBmpFile(path);
     }
 }
 
@@ -144,30 +124,11 @@ bool GameNotesProcess::LoadPage(int pageIdx)
     _clearArmed = false;
 
     char path[48];
-    makeNotePath(pageIdx, path, sizeof(path));
-    auto file = std::make_unique<File>();
-    if (file->Open(path, FA_READ | FA_OPEN_EXISTING) != FR_OK)
+    GameNotesStorage::BuildNotePath(pageIdx, path, sizeof(path));
+    if (!GameNotesStorage::LoadNoteBmp(path, _canvas.get(), CANVAS_BYTES))
     {
         _pageUsed[pageIdx] = false;
         return false;
-    }
-
-    if (file->GetSize() < BMP_HEADER_SIZE + CANVAS_BYTES)
-        return false;
-
-    u8 header[BMP_HEADER_SIZE];
-    u32 readBytes = 0;
-    if (file->Read(header, BMP_HEADER_SIZE, readBytes) != FR_OK || readBytes != BMP_HEADER_SIZE)
-        return false;
-
-    // Read bottom-up rows into top-down canvas buffer
-    for (int row = CANVAS_H - 1; row >= 0; --row)
-    {
-        if (file->Read(_canvas.get() + row * CANVAS_STRIDE, CANVAS_STRIDE, readBytes) != FR_OK ||
-            readBytes != CANVAS_STRIDE)
-        {
-            return false;
-        }
     }
 
     _pageUsed[pageIdx] = HasNonEmptyPixels();
@@ -183,60 +144,12 @@ bool GameNotesProcess::SavePageIfDirty()
     f_mkdir("/_pico/notes");
 
     char path[48];
-    makeNotePath(_currentPage, path, sizeof(path));
+    GameNotesStorage::BuildNotePath(_currentPage, path, sizeof(path));
 
-    bool nonEmpty = HasNonEmptyPixels();
-    _pageUsed[_currentPage] = nonEmpty;
-
-    auto file = std::make_unique<File>();
-    if (file->Open(path, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
+    if (!GameNotesStorage::SaveNoteBmpAtomic(path, _canvas.get(), CANVAS_BYTES))
         return false;
 
-    u8 header[BMP_HEADER_SIZE];
-    memset(header, 0, sizeof(header));
-    header[0] = 'B';
-    header[1] = 'M';
-    writeLe32(header + 2, BMP_HEADER_SIZE + CANVAS_BYTES);
-    writeLe32(header + 10, BMP_HEADER_SIZE);
-    writeLe32(header + 14, 40);
-    writeLe32(header + 18, CANVAS_W);
-    writeLe32(header + 22, CANVAS_H);
-    writeLe16(header + 26, 1);
-    writeLe16(header + 28, 4);
-    writeLe32(header + 34, CANVAS_BYTES);
-    writeLe32(header + 46, 16);
-
-    // 16-entry BGRX palette matching pen indices 0..4
-    static constexpr u8 PAL_BGR[16][3] =
-    {
-        { 244, 248, 252 }, // 0 paper
-        {  38,  32,  42 }, // 1 ink
-        { 158, 108, 242 }, // 2 sakura
-        { 250, 166,  92 }, // 3 cobalt
-        { 134, 198,  96 }, // 4 matcha
-    };
-    for (int i = 0; i < 16; ++i)
-    {
-        u8* q = header + 54 + i * 4;
-        q[0] = PAL_BGR[i][0];
-        q[1] = PAL_BGR[i][1];
-        q[2] = PAL_BGR[i][2];
-        q[3] = 0;
-    }
-
-    u32 written = 0;
-    if (file->Write(header, BMP_HEADER_SIZE, written) != FR_OK || written != BMP_HEADER_SIZE)
-        return false;
-
-    for (int row = CANVAS_H - 1; row >= 0; --row)
-    {
-        if (file->Write(_canvas.get() + row * CANVAS_STRIDE, CANVAS_STRIDE, written) != FR_OK ||
-            written != CANVAS_STRIDE)
-        {
-            return false;
-        }
-    }
-
+    _pageUsed[_currentPage] = HasNonEmptyPixels();
     _dirty = false;
     return true;
 }

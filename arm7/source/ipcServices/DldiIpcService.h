@@ -10,6 +10,7 @@ class DldiIpcService : public ThreadIpcService
     void SetupDldi(const dldi_ipc_cmd_t* cmd) const;
     void ReadSectors(const dldi_ipc_cmd_t* cmd) const;
     void WriteSectors(const dldi_ipc_cmd_t* cmd) const;
+    void ClearStatus(const dldi_ipc_cmd_t* cmd) const;
 
 public:
     DldiIpcService()

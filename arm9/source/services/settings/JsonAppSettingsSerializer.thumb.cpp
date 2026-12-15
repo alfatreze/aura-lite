@@ -3,6 +3,7 @@
 #include "json/ArduinoJson.h"
 #include "AppSettings.h"
 #include "core/mini-printf.h"
+#include "fat/AtomicFatFile.h"
 #include "fat/File.h"
 #include "JsonAppSettingsSerializer.h"
 
@@ -319,25 +320,32 @@ static std::unique_ptr<u8[]> writeJson(const AppSettings* appSettings, u32& leng
     return fileData;
 }
 
-static void ensureParentDirectories(const char* filePath)
+static bool validateSettingsJsonFile(const char* path, void*)
 {
-    if (!filePath) return;
-    char buf[260]{};
-    size_t len = strlen(filePath);
-    if (len == 0 || len >= sizeof(buf)) return;
-    memcpy(buf, filePath, len + 1);
+    if (!path || path[0] == '\0')
+        return false;
 
-    for (size_t i = 1; i < len; ++i)
-    {
-        if (buf[i] == '/')
-        {
-            buf[i] = 0;
-            FILINFO st{};
-            if (f_stat(buf, &st) != FR_OK)
-                f_mkdir(buf);
-            buf[i] = '/';
-        }
-    }
+    const auto file = std::make_unique<File>();
+    if (file->Open(path, FA_READ | FA_OPEN_EXISTING) != FR_OK)
+        return false;
+
+    const u32 fileSize = static_cast<u32>(file->GetSize());
+    if (fileSize == 0 || fileSize > 256u * 1024u)
+        return false;
+
+    std::unique_ptr<u8[]> fileData(new(cache_align) u8[fileSize]);
+    u32 bytesRead = 0;
+    if (file->Read(fileData.get(), fileSize, bytesRead) != FR_OK || bytesRead != fileSize)
+        return false;
+
+    if (file->Close() != FR_OK)
+        return false;
+
+    DynamicJsonDocument json(JSON_RESERVED_SIZE);
+    if (deserializeJson(json, fileData.get(), fileSize) != DeserializationError::Ok)
+        return false;
+
+    return json.is<JsonObjectConst>();
 }
 
 void JsonAppSettingsSerializer::Serialize(const AppSettings* appSettings, const char* filePath) const
@@ -347,52 +355,11 @@ void JsonAppSettingsSerializer::Serialize(const AppSettings* appSettings, const 
     if (!fileData || length == 0)
         return;
 
-    ensureParentDirectories(filePath);
-
-    TCHAR tmpPath[260];
-    mini_snprintf(tmpPath, sizeof(tmpPath), "%s.tmp", filePath);
-
-    bool wroteTemp = false;
+    if (!AtomicFatFile::WriteValidated(filePath, fileData.get(), length, validateSettingsJsonFile, nullptr))
     {
-        const auto file = std::make_unique<File>();
-        if (file->Open(tmpPath, FA_WRITE | FA_CREATE_ALWAYS) == FR_OK)
-        {
-            u32 bytesWritten = 0;
-            if (file->Write(fileData.get(), length, bytesWritten) == FR_OK && bytesWritten == length)
-            {
-                file->Sync();
-                wroteTemp = true;
-            }
-        }
-    }
-
-    if (wroteTemp)
-    {
-        FILINFO existingInfo{};
-        if (f_stat(filePath, &existingInfo) == FR_OK)
-            f_unlink(filePath);
-        if (f_rename(tmpPath, filePath) == FR_OK)
-        {
-            LOG_DEBUG("Settings file written\n");
-            return;
-        }
-        f_unlink(tmpPath);
-    }
-
-    const auto file = std::make_unique<File>();
-    if (file->Open(filePath, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
-    {
-        LOG_ERROR("Couldn't open settings file for writing\n");
+        LOG_ERROR("Error while writing settings file safely\n");
         return;
     }
-
-    u32 bytesWritten = 0;
-    if (file->Write(fileData.get(), length, bytesWritten) != FR_OK || bytesWritten != length)
-    {
-        LOG_ERROR("Error while writing settings file\n");
-        return;
-    }
-    file->Sync();
 
     LOG_DEBUG("Settings file written\n");
 }
@@ -451,6 +418,8 @@ static void readJson(AppSettings* appSettings, const JsonDocument& json)
 
 bool JsonAppSettingsSerializer::Deserialize(AppSettings* appSettings, const char* filePath) const
 {
+    AtomicFatFile::RecoverValidated(filePath, validateSettingsJsonFile, nullptr);
+
     const auto file = std::make_unique<File>();
     if (file->Open(filePath, FA_READ | FA_OPEN_EXISTING) != FR_OK)
         return false;

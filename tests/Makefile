@@ -12,9 +12,12 @@ SRCS := \
 	tests/test_state_machine_and_themes.cpp \
 	tests/test_user_journeys.cpp \
 	tests/test_v02_hardening.cpp \
+	tests/test_p0_08_and_p1_03.cpp \
 	tests/shims/host_fs.cpp \
 	tests/shims/host_stubs.cpp \
 	arm9/source/core/StringUtil.cpp \
+	arm9/source/fat/AtomicFatFile.cpp \
+	arm9/source/viewer/GameNotesStorage.cpp \
 	arm9/source/animation/KineticScroller.cpp \
 	arm9/source/animation/Animator.cpp \
 	arm9/source/gui/input/SampledInputProvider.cpp \
@@ -41,10 +44,11 @@ TARGET := tests/build/sakura_tests
 run: $(TARGET)
 	./$(TARGET)
 
-$(TARGET): $(SRCS) tests/shims/host_posix.cpp
+$(TARGET): $(SRCS) tests/shims/host_posix.cpp arm9/source/fat/diskio.cpp
 	@mkdir -p tests/build
 	$(CXX) -std=c++20 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -c tests/shims/host_posix.cpp -o tests/build/host_posix.o
-	$(CXX) $(CXXFLAGS) $(INCLUDES) $(SRCS) tests/build/host_posix.o -o $(TARGET)
+	$(CXX) -std=c++20 -Wall -Wextra -Wno-unused-parameter -Wno-int-to-pointer-cast -Wno-c++11-narrowing -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -Itests/shims/diskio_env -Itests/shims -Iarm9/source -c arm9/source/fat/diskio.cpp -o tests/build/diskio.o
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(SRCS) tests/build/host_posix.o tests/build/diskio.o -o $(TARGET)
 
 clean:
 	rm -rf tests/build

@@ -20,17 +20,43 @@ void DsiSdIpcService::HandleMessage(u32 data)
         case DSI_SD_IPC_CMD_WRITE_SECTORS:
             WriteSectors(cmd);
             break;
+
+        case DSI_SD_IPC_CMD_SYNC:
+            Sync(cmd);
+            break;
+
+        default:
+            SendResponseMessage(SDMMC_ERR_INVAL_PARAM);
+            break;
     }
 }
 
 void DsiSdIpcService::ReadSectors(const dsisd_ipc_cmd_t* cmd) const
 {
-    pico_SDMMC_readSectors(SDMMC_DEV_CARD, cmd->sector, cmd->buffer, cmd->count);
-    SendResponseMessage(0);
+    if (cmd->count > 0xFFFFu)
+    {
+        SendResponseMessage(SDMMC_ERR_INVAL_PARAM);
+        return;
+    }
+    u32 err = pico_SDMMC_readSectors(SDMMC_DEV_CARD, cmd->sector, cmd->buffer, static_cast<u16>(cmd->count));
+    SendResponseMessage(err);
 }
 
 void DsiSdIpcService::WriteSectors(const dsisd_ipc_cmd_t* cmd) const
 {
-    pico_SDMMC_writeSectors(SDMMC_DEV_CARD, cmd->sector, cmd->buffer, cmd->count);
-    SendResponseMessage(0);
+    if (cmd->count > 0xFFFFu)
+    {
+        SendResponseMessage(SDMMC_ERR_INVAL_PARAM);
+        return;
+    }
+    u32 err = pico_SDMMC_writeSectors(SDMMC_DEV_CARD, cmd->sector, cmd->buffer, static_cast<u16>(cmd->count));
+    SendResponseMessage(err);
+}
+
+void DsiSdIpcService::Sync(const dsisd_ipc_cmd_t* cmd) const
+{
+    (void)cmd;
+    SdmmcInfo info{};
+    u32 err = pico_SDMMC_getDevInfo(SDMMC_DEV_CARD, &info);
+    SendResponseMessage(err);
 }
