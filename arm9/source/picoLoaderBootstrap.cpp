@@ -22,6 +22,9 @@ static pload_params_t sLoadParams;
 static char sLauncherPath[256] alignas(32);
 static PicoLoaderBootDrive sBootDrive;
 static const pload_cheats_t* sCheatData = nullptr;
+static int8_t sGameLanguage = -1;
+static bool sEnhancedExitEnable = false;
+static u16 sExitComboKeys = 0;
 
 pload_params_t* pload_getLoadParams()
 {
@@ -41,6 +44,17 @@ void pload_setLauncherPath(const char* launcherPath)
 void pload_setCheatData(const pload_cheats_t* cheatData)
 {
     sCheatData = cheatData;
+}
+
+void pload_setGameLanguage(int8_t lang)
+{
+    sGameLanguage = lang;
+}
+
+void pload_setEnhancedExit(bool enable, u16 exitComboKeys)
+{
+    sEnhancedExitEnable = enable;
+    sExitComboKeys = exitComboKeys;
 }
 
 static bool validateSingleLoaderBinary(const char* path, u32 minSize, u32& outSize, char* outError, size_t outErrorLen)
@@ -134,6 +148,26 @@ bool pload_start(char* outError, size_t outErrorLen)
         return false;
     }
 
+    // Stage header fields in cached RAM before flushing and DMA'ing to VRAM-C,
+    // avoiding 8-bit VRAM writes and preserving apiVersion / PLE1 safety guards.
+    auto* header = reinterpret_cast<pload_header7_t*>(picoLoader7);
+    header->bootDrive = static_cast<uint16_t>(sBootDrive);
+    memcpy(&header->loadParams, &sLoadParams, sizeof(pload_params_t));
+    if (header->apiVersion >= 2)
+    {
+        memcpy(&header->v2.launcherPath, sLauncherPath, sizeof(header->v2.launcherPath));
+    }
+    if (header->apiVersion >= 3)
+    {
+        header->v3.cheats = sCheatData;
+    }
+    pload_apply_extended_header(
+        header,
+        sGameLanguage >= 0 ? static_cast<uint8_t>(sGameLanguage) : 0u,
+        sGameLanguage >= 0,
+        sEnhancedExitEnable ? PLOAD_ENHANCED_FLAG_QUICK_RETURN : 0u,
+        sEnhancedExitEnable ? sExitComboKeys : 0u);
+
     mem_setVramAMapping(MEM_VRAM_AB_LCDC);
     mem_setVramCMapping(MEM_VRAM_C_LCDC);
     mem_setVramDMapping(MEM_VRAM_D_LCDC);
@@ -166,17 +200,6 @@ bool pload_start(char* outError, size_t outErrorLen)
     DC_InvalidateAll();
     IC_InvalidateAll();
 
-    auto header = (pload_header7_t*)0x06840000;
-    header->bootDrive = sBootDrive;
-    dma_ntrCopy16(3, &sLoadParams, &header->loadParams, sizeof(pload_params_t));
-    if (header->apiVersion >= 2)
-    {
-        dma_ntrCopy16(3, &sLauncherPath, &header->v2.launcherPath, sizeof(header->v2.launcherPath));
-    }
-    if (header->apiVersion >= 3)
-    {
-        header->v3.cheats = sCheatData;
-    }
     mem_setVramCMapping(MEM_VRAM_C_ARM7_00000);
     mem_setVramDMapping(MEM_VRAM_D_ARM7_20000);
     ipc_sendFifoMessage(IPC_CHANNEL_LOADER, 1);

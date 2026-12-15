@@ -29,6 +29,10 @@
 #include "cheats/UsrCheatRepositoryFactory.h"
 #include "cheats/EmptyCheatRepository.h"
 #include "cheats/PicoLoaderCheatDataFactory.h"
+#include "aura/aura_hotkeys.h"
+#include "aura/aura_resolve_save.h"
+#include "aura/aura_launch_state.h"
+#include "services/loader/LoaderCaps.h"
 #include "RomBrowserController.h"
 
 RomBrowserController::RomBrowserController(
@@ -632,6 +636,8 @@ bool RomBrowserController::LaunchMultiShellSwitcher()
     loadParams->arguments[0] = 0;
     loadParams->argumentsLength = 0;
     pload_setCheatData(nullptr);
+    pload_setGameLanguage(-1);
+    pload_setEnhancedExit(false, 0);
 
     char loaderErr[64]{};
     if (!pload_validateBinaries(loaderErr, sizeof(loaderErr)))
@@ -1193,22 +1199,58 @@ void RomBrowserController::UpdateLastUsedFilepath()
     _appSettingsService->Save();
 }
 
+static void readNdsGameCode4(const char* romPath, char outCode[5])
+{
+    char raw[5]{};
+    File f;
+    if (romPath && f.Open(romPath, FA_READ | FA_OPEN_EXISTING) == FR_OK)
+    {
+        if (f.Seek(0xC) == FR_OK)
+        {
+            f.ReadExact(raw, 4);
+        }
+        f.Close();
+    }
+    aura_sanitize_gamecode4(raw, outCode);
+}
+
 void RomBrowserController::SetPicoLoaderParams() const
 {
     auto loadParams = pload_getLoadParams();
     loadParams->savePath[0] = 0;
     loadParams->arguments[0] = 0;
     loadParams->argumentsLength = 0;
-    if (_triggerFileInfo.GetFileType() == &NdsFileType::sInstance)
+
+    const bool isNdsRom = (_triggerFileInfo.GetFileType() == &NdsFileType::sInstance);
+    char ownerSlotSavePath[256]{};
+    if (isNdsRom)
     {
         AppSettingsGuard lock(_appSettingsService);
         const auto* meta = _appSettingsService->GetAppSettings().FindGameMeta(_navigatePath);
         if (meta && meta->saveSlot > 0)
         {
             SaveSlotManager::BuildSavePathForRom(_navigatePath, meta->saveSlot,
-                loadParams->savePath, sizeof(loadParams->savePath));
+                ownerSlotSavePath, sizeof(ownerSlotSavePath));
         }
+
+        const u16 quickReturnMask = AURA_DEFAULT_QUICK_RETURN;
+        char hotkeyErr[64]{};
+        if (!aura_validate_hotkey_set(quickReturnMask, 0, 0, hotkeyErr, sizeof(hotkeyErr)))
+        {
+            gUiSoundService.Play(UiSound::Cancel);
+            const_cast<RomBrowserController*>(this)->ShowToast(hotkeyErr[0] ? hotkeyErr : "Invalid hotkey");
+            const_cast<RomBrowserController*>(this)->_launchFailedPending = true;
+            return;
+        }
+        pload_setGameLanguage(-1);
+        pload_setEnhancedExit(true, quickReturnMask);
     }
+    else
+    {
+        pload_setGameLanguage(-1);
+        pload_setEnhancedExit(false, 0);
+    }
+
     if (_triggerFileInfo.GetFileType()->TrySetLaunchParameters(loadParams, _navigatePath))
     {
         char loaderErr[64]{};
@@ -1218,6 +1260,31 @@ void RomBrowserController::SetPicoLoaderParams() const
             const_cast<RomBrowserController*>(this)->ShowToast(loaderErr[0] ? loaderErr : "Missing /_pico loader files");
             const_cast<RomBrowserController*>(this)->_launchFailedPending = true;
             return;
+        }
+        if (isNdsRom)
+        {
+            char gameCode4[5]{};
+            readNdsGameCode4(_navigatePath, gameCode4);
+            char launchErr[64]{};
+            if (!PreparePicoLoaderNdsLaunch(
+                    "owner001",
+                    true,
+                    _navigatePath,
+                    gameCode4,
+                    ownerSlotSavePath,
+                    AURA_DEFAULT_QUICK_RETURN,
+                    0,
+                    0,
+                    loadParams->savePath,
+                    sizeof(loadParams->savePath),
+                    launchErr,
+                    sizeof(launchErr)))
+            {
+                gUiSoundService.Play(UiSound::Cancel);
+                const_cast<RomBrowserController*>(this)->ShowToast(launchErr[0] ? launchErr : "Launch prep failed");
+                const_cast<RomBrowserController*>(this)->_launchFailedPending = true;
+                return;
+            }
         }
         gProcessManager.Goto<PicoLoaderProcess>();
     }

@@ -38,12 +38,23 @@
 #include "themes/sakura/SakuraColorPalette.h"
 #include "gui/Gx.h"
 #include "splashTop.h"
+#include "aura/aura_launch_state.h"
+#include "services/loader/LoaderCaps.h"
 #include "App.h"
 
 #define SPLASH_FRAMES       44
 
 static bool sSplashShown = false;
 static bool sBootShuffleSavePending = false;
+static int sBootArgc = 0;
+static const char* const* sBootArgv = nullptr;
+static bool sBootLaunchConsumed = false;
+
+void App::SetBootArguments(int argc, const char* const* argv)
+{
+    sBootArgc = argc;
+    sBootArgv = argv;
+}
 
 App::App(IAppSettingsService& appSettingsService, IBgmService& bgmService)
     : _mainObjPltt(GFX_PLTT_OBJ_MAIN)
@@ -231,6 +242,16 @@ void App::VCountIrq()
 
 void App::Run()
 {
+    if (!sBootLaunchConsumed)
+    {
+        sBootLaunchConsumed = true;
+        uint32_t playFrames = 0;
+        const bool hasPlayFrames = aura_parse_playframes_arg(sBootArgc, sBootArgv, &playFrames);
+        sBootArgc = 0;
+        sBootArgv = nullptr;
+        ConsumeLaunchStateAndCreditPlaytime(hasPlayFrames ? playFrames : 0u);
+    }
+
     InitVramMapping();
     DisplaySplashScreen();
     gx_init();

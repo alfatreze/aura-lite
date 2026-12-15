@@ -1,6 +1,6 @@
 CXX      := clang++
 CXXFLAGS := -std=c++20 -Wall -Wextra -Wno-unknown-pragmas -Wno-unused-parameter -Wno-deprecated-copy -Wno-shift-count-overflow -Wno-shift-count-negative -Wno-mismatched-tags -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -include tests/shims/common.h
-INCLUDES := -Itests/shims -Iarm9/source -Icommon
+INCLUDES := -Itests/shims -Iarm9/source -Icommon -I../aura-core/include
 
 SRCS := \
 	tests/test_main.cpp \

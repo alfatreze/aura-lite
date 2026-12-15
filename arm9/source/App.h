@@ -35,6 +35,8 @@ class alignas(32) App : public IProcess
 public:
     App(IAppSettingsService& appSettingsService, IBgmService& bgmService);
 
+    static void SetBootArguments(int argc, const char* const* argv);
+
     void Run() override;
     void Exit() override;
 

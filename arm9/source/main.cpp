@@ -223,6 +223,7 @@ int main(int argc, char* argv[])
     nft2_unpack((nft2_header_t*)NotoSansJP_Medium_11_nft2);
     nft2_unpack((nft2_header_t*)NotoSansJP_Medium_7_5_nft2);
 
+    App::SetBootArguments(argc, argv);
     gProcessManager.Goto<App>();
     gProcessManager.MainLoop();
     return 0;
