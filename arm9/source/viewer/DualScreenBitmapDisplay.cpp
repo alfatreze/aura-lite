@@ -19,6 +19,8 @@ namespace
 
 void DualScreenBitmapDisplay::Initialize(const u16* initialTop, const u16* initialBottom)
 {
+    mem_setVramFMapping(MEM_VRAM_FG_LCDC);
+    mem_setVramGMapping(MEM_VRAM_FG_LCDC);
     mem_setVramAMapping(MEM_VRAM_AB_MAIN_BG_00000);
     mem_setVramCMapping(MEM_VRAM_C_SUB_BG_00000);
 
@@ -82,4 +84,33 @@ void DualScreenBitmapDisplay::FadeOut()
     }
     REG_MASTER_BRIGHT = 0x4010;
     REG_MASTER_BRIGHT_SUB = 0x4010;
+    REG_DISPCNT = 0;
+    REG_DISPCNT_SUB = 0;
+    REG_BG3CNT = 0;
+    REG_BG3CNT_SUB = 0;
+    REG_BG3PA = 0;
+    REG_BG3PB = 0;
+    REG_BG3PC = 0;
+    REG_BG3PD = 0;
+    REG_BG3X = 0;
+    REG_BG3Y = 0;
+    REG_BG3PA_SUB = 0;
+    REG_BG3PB_SUB = 0;
+    REG_BG3PC_SUB = 0;
+    REG_BG3PD_SUB = 0;
+    REG_BG3X_SUB = 0;
+    REG_BG3Y_SUB = 0;
+
+    // Clear 16-bit viewer framebuffers from VRAM_A/VRAM_C before handing banks back to App
+    mem_setVramAMapping(MEM_VRAM_AB_LCDC);
+    mem_setVramCMapping(MEM_VRAM_C_LCDC);
+    for (vu32* p = reinterpret_cast<vu32*>(0x06800000); p < reinterpret_cast<vu32*>(0x06820000); ++p)
+        *p = 0;
+    for (vu32* p = reinterpret_cast<vu32*>(0x06840000); p < reinterpret_cast<vu32*>(0x06860000); ++p)
+        *p = 0;
+
+    mem_setVramAMapping(MEM_VRAM_AB_TEX_SLOT_1);
+    mem_setVramCMapping(MEM_VRAM_C_SUB_BG_00000);
+    mem_setVramFMapping(MEM_VRAM_FG_MAIN_BG_00000);
+    mem_setVramGMapping(MEM_VRAM_FG_MAIN_BG_04000);
 }

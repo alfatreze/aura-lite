@@ -144,7 +144,8 @@ void CheatsBottomSheetView::Update()
             _cheatListRecycler->InitVram(VramContext(nullptr, _objVramManager, nullptr, nullptr));
             _cheatListRecycler->Focus(*_focusManager);
         }
-        else if (_currentCheatCategory != _viewModel->GetCurrentCheatCategory()
+        else if (_objVramManager != nullptr && _cheatsAdapter
+            && _currentCheatCategory != _viewModel->GetCurrentCheatCategory()
             && _viewModel->GetCurrentCheatCategory() != nullptr)
         {
             _secondaryLabel->SetText(_viewModel->GetCurrentCheatCategory()->GetName());
@@ -301,6 +302,9 @@ void CheatsBottomSheetView::Close()
 
 void CheatsBottomSheetView::UpdateCheatList()
 {
+    if (!_objVramManager)
+        return;
+
     _currentCheatCategory = _viewModel->GetCurrentCheatCategory();
     _cheatsAdapter = SharedPtr<CheatsAdapter>::MakeShared(
         _currentCheatCategory, _viewModel, _materialColorScheme, _fontRepository, _vramOffsets);

@@ -142,7 +142,7 @@ bool RomBrowserBottomScreenView::HandleInput(const InputProvider& inputProvider,
         return true;
     }
 
-    // L + R + SELECT jumps directly to the DS Multi-Shell Switcher version picker
+    // L + R + SELECT jumps directly to the Hydra Switcher version picker
     if (lHeld && rHeld && inputProvider.Triggered(InputKey::Select))
     {
         _shoulderChordUsed = true;

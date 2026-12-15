@@ -50,3 +50,5 @@ Thumbs.db
 tools/
 tests/build/
 tests/fixtures/
+__pycache__/
+*.pyc

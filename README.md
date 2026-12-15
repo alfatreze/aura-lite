@@ -1,82 +1,89 @@
-# Pico Launcher
-This repository contains Pico Launcher, which is a front-end for [Pico Loader](https://github.com/LNH-team/pico-loader).
+<div align="center">
 
-![Horizontal display mode with custom theme](docs/images/HorizontalCustom.png)
-![Banner list display mode](docs/images/List.png)
-![Coverflow display mode](docs/images/Coverflow.png)
+# Sakura Infinite (`Sakura♾️`)
 
-## Features
-- Can load homebrew and retail games using [Pico Loader](https://github.com/LNH-team/pico-loader).
-- Various display modes
-    - Horizontal and vertical icon grid
-    - Banner list
-    - Coverflow
-- [File associations](docs/FileAssociations.md)
-- [Custom Icons, Banners & Covers](docs/Customization.md)
-- [Material Design 3 and custom themes](docs/Themes.md)
-- Support for background music (see [Themes](docs/Themes.md))
-- Support for cheats (See [Cheats](docs/Cheats.md))
+**A 60 fps M3 Sakura & Nintendo 3DS-inspired launcher for DSpico, M3 DS Real, and Pico-Loader flashcarts.**
 
-General usage documentation can be found here: [Usage](docs/Usage.md).
+<p>
+  <img src="docs/screenshots/01-home-grid-dark.png" width="240" alt="Sakura Infinite Twilight Grid" />
+  <img src="docs/screenshots/02-home-grid-light.png" width="240" alt="Sakura Infinite Light Mode" />
+  <img src="docs/screenshots/04-coverflow.png" width="240" alt="Sakura Infinite 3DS CoverFlow" />
+</p>
 
-## Setup & Configuration
-We recommend using WSL (Windows Subsystem for Linux), or MSYS2 to compile this repository.
-The steps provided will assume you already have one of those environments set up.
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-f48fb1.svg)](LICENSE)
+[![Platform: Nintendo DS / DSi / 3DS](https://img.shields.io/badge/Platform-NDS%20%2F%20DSi%20%2F%203DS-9c64a6.svg)](#quick-start)
 
-1. Install [BlocksDS](https://blocksds.skylyrac.net/docs/setup/)
+</div>
 
-## Compiling
+---
 
-1. Run `make`
+Sakura Infinite reimagines `LNH-team/pico-launcher` around the fluid stylus ergonomics of **M3 Sakura** and the playful polish of the **Nintendo 3DS Home Menu**. Browse huge ROM libraries with inertial flick-scrolling, inspect any title via a slide-left contextual drawer, juggle up to 4 save slots per game, sketch 16-page Game Notes, track playtime in a 3DS-style Activity Log, and jump straight to [Hydra Switcher](../hydra-switcher/README.md) with one chord.
 
-The launcher can be found in the root directory under the name `LAUNCHER.nds`.
+> **Looking for build steps, button chords, JSON schemas, or the emulator test harness?** See the [**Technical Reference (`docs/TECHNICAL.md`)**](docs/TECHNICAL.md).
 
-2. Copy `LAUNCHER.nds` to your SD card.
-    - If you are using DSpico, rename to `_picoboot.nds` and place it in the root of your SD card.
-3. Copy the `_pico` pico folder to the root of your SD card.
+---
 
-> [!NOTE]
-> To use Pico Launcher, the Pico Loader files (`aplist.bin`, `savelist.bin`, `picoLoader7.bin` and `picoLoader9.bin`) must also be present in the `/_pico` folder on your SD card.
+## Feature Highlights
 
-For DSpico the final directory structure will look like this:
-```
-.
-├── _pico
-│   ├── themes
-│   │   ├── material
-│   │   │   └── theme.json
-│   │   └── raspberry
-│   │       ├── bannerListCell.bin
-│   │       ├── bannerListCellPltt.bin
-│   │       ├── bannerListCellSelected.bin
-│   │       ├── bannerListCellSelectedPltt.bin
-│   │       ├── bottombg.bin
-│   │       ├── gridcell.bin
-│   │       ├── gridcellPltt.bin
-│   │       ├── gridcellSelected.bin
-│   │       ├── gridcellSelectedPltt.bin
-│   │       ├── scrim.bin
-│   │       ├── scrimPltt.bin
-│   │       ├── theme.json
-│   │       └── topbg.bin
-│   ├── aplist.bin
-│   ├── savelist.bin
-│   ├── picoLoader7.bin
-│   └── picoLoader9.bin
-└── _picoboot.nds
-```
-Note: If you want to play DSiWare on the DSpico, additional files are required. See the [Pico Loader](https://github.com/LNH-team/pico-loader) readme for more information.
+### Multiple Signature Layouts & Adaptive Themes
+Switch effortlessly (`SELECT` or the top-right Display button) between **Horizontal Icon Grid** (2/3/4 zoomable rows), **Vertical Grid**, **Banner List**, and **3DS-style CoverFlow** with indexed box art, live falling sakura petals, 7 curated accent presets, and **Twilight Dark / Blossom Light** modes.
+
+<p align="center">
+  <img src="docs/screenshots/03-banner-list.png" width="230" alt="Banner List Layout" />
+  <img src="docs/screenshots/07-display-settings.png" width="230" alt="Display & Theme Picker" />
+  <img src="docs/screenshots/13-gift-wrap.png" width="230" alt="3DS Gift Wrap Mode" />
+</p>
+
+### Contextual Slide-Left Game Drawer & Power Tools
+Press `Y` (or swipe/tap the right edge) on any title for instant access without leaving your library:
+- **Multi-Slot Saves (`Slot 1–4`)** with one-tap **`.sav` Backup**
+- **R4 `usrcheat.dat` Cheats Manager** with folder browsing, per-game toggles, and a safe two-press `X` clear confirmation
+- **Favorite**, **Gift Wrap / Unwrap**, **Companion Manual Reader**, and **Hide / Delete**
+
+<p align="center">
+  <img src="docs/screenshots/05-game-drawer.png" width="240" alt="Slide-Left Game Drawer" />
+  <img src="docs/screenshots/06-cheats-manager.png" width="240" alt="Cheats Manager" />
+  <img src="docs/screenshots/08-search-keyboard.png" width="240" alt="Touch Search Keyboard" />
+</p>
+
+### Built-In 3DS Utilities & Media Viewers
+Every tool works offline right from your DS:
+- **Sakura Game Notes (`L + X`)** — 16-page stylus sketchpad saved as standard 4bpp `.bmp` files
+- **3DS Activity Log (`L + A`)** — play counts, first/last played dates, favorites, and Top Ranked titles
+- **UTF-8 Text & Manual Reader** — clean punctuation rendering, page jumping, and Dark/Paper toggle
+- **BMP Artwork Viewer** — fit/1:1 zoom, D-pad & stylus panning, and prev/next gallery browsing
+- **Kiosk Lock (`L + R + START`)** — kid-safe / showcase lock preventing accidental deletions or setting edits
+
+<p align="center">
+  <img src="docs/screenshots/09-game-notes.png" width="200" alt="Sakura Game Notes" />
+  <img src="docs/screenshots/10-activity-log.png" width="200" alt="3DS Activity Log" />
+  <img src="docs/screenshots/11-text-reader.png" width="200" alt="UTF-8 Text Reader" />
+  <img src="docs/screenshots/12-image-viewer.png" width="200" alt="BMP Image Viewer" />
+</p>
+
+<details>
+<summary>Showcase Kiosk Lock & Additional Gallery Views</summary>
+<p align="center">
+  <img src="docs/screenshots/14-kiosk-lock.png" width="240" alt="Kiosk Lock Active" />
+</p>
+</details>
+
+---
+
+## Quick Start
+
+### Option A — One-Click Setup via DS Doctor (Recommended)
+1. Open **[DS Doctor](../ds-doctor/README.md)** on macOS and insert your **DSpico**, **M3 DS Real**, or compatible Pico-Loader microSD card.
+2. Open the **Hydra Switcher** tab and click **Install / Add Sakura Infinite** — DS Doctor automatically installs Pico-Loader, `HYDRA_SWITCHER.nds`, Sakura Infinite, and all 4 built-in themes.
+
+### Option B — Manual SD Card Install
+1. Copy `LAUNCHER.nds` to your flashcart boot location (for example `/_picoboot.nds` on DSpico/M3DS Real or `/_switcher/shells/sakura-infinite/boot.nds` when paired with Hydra Switcher).
+2. Copy `_pico/themes/` onto `/_pico/themes/` on your microSD root.
+3. Place your `.nds` games in `/roms/nds/` and optional 128×96 8bpp covers in `/_pico/covers/nds/<GAME_CODE>.bmp`.
+
+---
 
 ## License
 
-Icons by [icons8](https://icons8.com/)
-
-This project is licensed under the Zlib license. For details, see `LICENSE.txt`.
-
-Additional licenses may apply to the project. For details, see the `license` directory.
-
-## Contributors
-- [@Gericom](https://github.com/Gericom)
-- [@XLuma](https://github.com/XLuma)
-- [@Dartz150](https://github.com/Dartz150)
-- [@lifehackerhansol](https://github.com/lifehackerhansol)
+Sakura Infinite is licensed under the **Apache License, Version 2.0** — see [LICENSE](LICENSE) and [NOTICE](NOTICE).  
+Derived from `LNH-team/pico-launcher` (zlib License, preserved in [licenses/pico-launcher.txt](licenses/pico-launcher.txt)).

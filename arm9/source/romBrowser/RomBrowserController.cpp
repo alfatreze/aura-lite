@@ -596,7 +596,7 @@ bool RomBrowserController::LaunchMultiShellSwitcher()
     if (!HasMultiShellSwitcher())
     {
         gUiSoundService.Play(UiSound::Cancel);
-        ShowToast("Switcher not installed");
+        ShowToast("Hydra Switcher not installed");
         return false;
     }
 
@@ -625,7 +625,7 @@ bool RomBrowserController::LaunchMultiShellSwitcher()
     pload_setCheatData(nullptr);
 
     gUiSoundService.Play(UiSound::DrawerSlide);
-    ShowToast("Opening Switcher...");
+    ShowToast("Opening Hydra Switcher...");
     gProcessManager.Goto<PicoLoaderProcess>();
     return true;
 }
