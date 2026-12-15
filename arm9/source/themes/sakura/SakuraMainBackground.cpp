@@ -53,6 +53,11 @@ void SakuraMainBackground::SetPetalDensity(u8 density)
     }
 }
 
+void SakuraMainBackground::SetBackdropFxMode(u8 mode)
+{
+    _backdropFxMode = (mode <= 3) ? mode : 0;
+}
+
 void SakuraMainBackground::AddWindImpulse(s16 deltaPx)
 {
     int clamped = std::clamp<int>(deltaPx, -12, 12);
@@ -116,9 +121,11 @@ void SakuraMainBackground::Update()
             _windGust = 0;
     }
 
-    for (int i = 0; i < _activePetalCount; ++i)
+    if (_backdropFxMode == 0 && _activePetalCount > 0)
     {
-        auto& petal = _petals[i];
+        for (int i = 0; i < _activePetalCount; ++i)
+        {
+            auto& petal = _petals[i];
         const s32 swayRaw = gSinTable.Sin(petal.swayPhase).GetRawValue() >> 5;
         const fix32<12> depthWind = _windGust * (petal.size >= 6 ? fix32<12>(1.15) : fix32<12>(0.75));
         petal.x = petal.x + petal.vx + depthWind + fix32<12>::FromRawValue(swayRaw);
@@ -131,6 +138,7 @@ void SakuraMainBackground::Update()
         if (py > 204 || px < -18 || px > 274)
         {
             SpawnPetal(petal, false);
+        }
         }
     }
 
@@ -208,8 +216,8 @@ void SakuraMainBackground::Draw(GraphicsContext& graphicsContext)
         Gx::End();
     }
 
-    // 3. Ambient 3D tumbling sakura petals (Z = 480)
-    if (_activePetalCount > 0)
+    // 3. Selected DS Backdrop FX Layer (Z = 480)
+    if (_backdropFxMode == 0 && _activePetalCount > 0)
     {
         const Rgb<8, 8, 8> primaryPetal8 = RgbMixer::Lerp(
             _materialColorScheme->primary,
@@ -252,6 +260,101 @@ void SakuraMainBackground::Draw(GraphicsContext& graphicsContext)
             EmitOrthoVtx16(px - (ax / 3) + bx, py - (ay / 3) + by, 480);
             EmitOrthoVtx16(px - ((ax * 3) / 4), py - ((ay * 3) / 4), 480);
             EmitOrthoVtx16(px - (ax / 3) - bx, py - (ay / 3) - by, 480);
+            Gx::End();
+        }
+    }
+    else if (_backdropFxMode == 1)
+    {
+        // Silk Wave (Lite): 2 whisper-soft GX wave ribbons x 16 segments (low alpha fill + gossamer crest)
+        const Rgb<5, 5, 5> backRibbonCol(_materialColorScheme->primary);
+        const Rgb<5, 5, 5> frontRibbonCol(RgbMixer::Lerp(
+            _materialColorScheme->primary, _materialColorScheme->secondaryContainer, 45, 100));
+        const Rgb<5, 5, 5> crestCol(RgbMixer::Lerp(
+            _materialColorScheme->primary, Rgb<8, 8, 8>(255, 255, 255), 35, 100));
+
+        for (int r = 0; r < 2; ++r)
+        {
+            const Rgb<5, 5, 5> ribbonCol = (r == 0) ? backRibbonCol : frontRibbonCol;
+            const s16 baseY = (r == 0) ? 132 : 148;
+            const int amp = (r == 0) ? 7 : 6;
+            const u16 timePhase = static_cast<u16>(_tick * (r == 0 ? 220 : 280) + r * 18000);
+            constexpr int SEGS = 16;
+
+            // Whisper-soft fill body (alpha = 3/31 ~ 9%)
+            Gx::PolygonAttr(GX_LIGHTMASK_NONE, GX_POLYGON_MODE_MODULATE, GX_DISPLAY_MODE_BOTH,
+                false, false, false, GX_DEPTH_FUNC_LESS, false, 3, 2);
+            Gx::Begin(GX_PRIMITIVE_QUAD);
+            for (int s = 0; s < SEGS; ++s)
+            {
+                s16 x0 = static_cast<s16>(s * 16);
+                s16 x1 = static_cast<s16>((s + 1) * 16);
+                u16 p0 = static_cast<u16>(timePhase + s * 4096);
+                u16 p1 = static_cast<u16>(timePhase + (s + 1) * 4096);
+                s16 y0 = static_cast<s16>(baseY + ((gSinTable.Sin(p0).GetRawValue() * amp) >> 12));
+                s16 y1 = static_cast<s16>(baseY + ((gSinTable.Sin(p1).GetRawValue() * amp) >> 12));
+
+                Gx::Color(ribbonCol);
+                EmitScreenVtx16(x0, y0, 480);
+                EmitScreenVtx16(x1, y1, 480);
+                Gx::Color(bottomColor);
+                EmitScreenVtx16(x1, 192, 480);
+                EmitScreenVtx16(x0, 192, 480);
+            }
+            Gx::End();
+
+            // Gossamer 2px crest highlight (alpha = 7/31 ~ 22%)
+            Gx::PolygonAttr(GX_LIGHTMASK_NONE, GX_POLYGON_MODE_MODULATE, GX_DISPLAY_MODE_BOTH,
+                false, false, false, GX_DEPTH_FUNC_LESS, false, 7, 2);
+            Gx::Begin(GX_PRIMITIVE_QUAD);
+            Gx::Color(crestCol);
+            for (int s = 0; s < SEGS; ++s)
+            {
+                s16 x0 = static_cast<s16>(s * 16);
+                s16 x1 = static_cast<s16>((s + 1) * 16);
+                u16 p0 = static_cast<u16>(timePhase + s * 4096);
+                u16 p1 = static_cast<u16>(timePhase + (s + 1) * 4096);
+                s16 y0 = static_cast<s16>(baseY + ((gSinTable.Sin(p0).GetRawValue() * amp) >> 12));
+                s16 y1 = static_cast<s16>(baseY + ((gSinTable.Sin(p1).GetRawValue() * amp) >> 12));
+                EmitScreenVtx16(x0, y0, 479);
+                EmitScreenVtx16(x1, y1, 479);
+                EmitScreenVtx16(x1, y1 + 2, 479);
+                EmitScreenVtx16(x0, y0 + 2, 479);
+            }
+            Gx::End();
+        }
+    }
+    else if (_backdropFxMode == 2)
+    {
+        // Starlight Bokeh (Lite): 8 crisp rising starlight motes across 2 depth speeds
+        const Rgb<5, 5, 5> moteCore(RgbMixer::Lerp(_materialColorScheme->primary, Rgb<8, 8, 8>(255, 255, 255), 50, 100));
+        const Rgb<5, 5, 5> moteHalo(_materialColorScheme->primary);
+        for (int i = 0; i < 8; ++i)
+        {
+            const int nearPlane = (i & 1);
+            const s16 rad = nearPlane ? 6 : 4;
+            const s32 yTravel = static_cast<s32>((_tick * (nearPlane ? 2 : 1) + i * 29) % 216);
+            const s16 my = static_cast<s16>(204 - yTravel);
+            const s16 sway = static_cast<s16>((gSinTable.Sin(static_cast<u16>(_tick * 240 + i * 9100)).GetRawValue() * 5) >> 12);
+            const s16 mx = static_cast<s16>(18 + ((i * 31) % 220) + sway + (_windGust.Int() >> 1));
+
+            Gx::PolygonAttr(GX_LIGHTMASK_NONE, GX_POLYGON_MODE_MODULATE, GX_DISPLAY_MODE_BOTH,
+                false, false, false, GX_DEPTH_FUNC_LESS, false, nearPlane ? 5 : 4, 2);
+            Gx::Begin(GX_PRIMITIVE_QUAD);
+            Gx::Color(moteHalo);
+            EmitScreenVtx16(mx, my - rad, 480);
+            EmitScreenVtx16(mx + rad, my, 480);
+            EmitScreenVtx16(mx, my + rad, 480);
+            EmitScreenVtx16(mx - rad, my, 480);
+            Gx::End();
+
+            Gx::PolygonAttr(GX_LIGHTMASK_NONE, GX_POLYGON_MODE_MODULATE, GX_DISPLAY_MODE_BOTH,
+                false, false, false, GX_DEPTH_FUNC_LESS, false, 12, 2);
+            Gx::Begin(GX_PRIMITIVE_QUAD);
+            Gx::Color(moteCore);
+            EmitScreenVtx16(mx, my - (rad / 2), 479);
+            EmitScreenVtx16(mx + (rad / 2), my, 479);
+            EmitScreenVtx16(mx, my + (rad / 2), 479);
+            EmitScreenVtx16(mx - (rad / 2), my, 479);
             Gx::End();
         }
     }

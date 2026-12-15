@@ -129,6 +129,56 @@ public:
     String<char, 64> nightTheme = "sakura";
     u8 dayStartHour = 7;
     u8 nightStartHour = 19;
+    String<char, 48> backdropFxId = "sakura-drift";
+    bool reducedMotion = false;
+
+    enum class DsBackdropFxMode : u8
+    {
+        SakuraDrift = 0,
+        SilkWave = 1,
+        StarlightBokeh = 2,
+        Calm = 3,
+    };
+
+    static DsBackdropFxMode ResolveDsBackdropFx(const char* rawId, bool reduceMotion)
+    {
+        if (reduceMotion)
+            return DsBackdropFxMode::Calm;
+        if (!rawId || rawId[0] == 0)
+            return DsBackdropFxMode::SakuraDrift;
+        if (strcasecmp(rawId, "silk-wave") == 0)
+            return DsBackdropFxMode::SilkWave;
+        if (strcasecmp(rawId, "starlight-bokeh") == 0)
+            return DsBackdropFxMode::StarlightBokeh;
+        if (strcasecmp(rawId, "calm") == 0)
+            return DsBackdropFxMode::Calm;
+        // Graceful dsFallback for 3DS-only IDs (prism-rays, aurora-mesh) or unknown IDs.
+        return DsBackdropFxMode::SakuraDrift;
+    }
+
+    static const char* DsBackdropFxId(DsBackdropFxMode mode)
+    {
+        switch (mode)
+        {
+            case DsBackdropFxMode::SilkWave:       return "silk-wave";
+            case DsBackdropFxMode::StarlightBokeh: return "starlight-bokeh";
+            case DsBackdropFxMode::Calm:           return "calm";
+            case DsBackdropFxMode::SakuraDrift:
+            default:                               return "sakura-drift";
+        }
+    }
+
+    static const char* DsBackdropFxLabel(DsBackdropFxMode mode)
+    {
+        switch (mode)
+        {
+            case DsBackdropFxMode::SilkWave:       return "Silk";
+            case DsBackdropFxMode::StarlightBokeh: return "Bokeh";
+            case DsBackdropFxMode::Calm:           return "Calm";
+            case DsBackdropFxMode::SakuraDrift:
+            default:                               return "Sakura";
+        }
+    }
 
     const char* ResolveActiveThemeForHour(u8 rtcHour) const
     {

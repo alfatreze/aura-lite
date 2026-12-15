@@ -225,7 +225,7 @@ void DisplaySettingsBottomSheetView::ActivateChip(int idx)
         case 1: _viewModel->CycleAccentPreset(); break;
         case 2: _viewModel->CycleDarkModeOverride(); break;
         case 3: _viewModel->CycleGridZoom(); break;
-        case 4: _viewModel->CyclePetalDensity(); break;
+        case 4: _viewModel->CycleBackdropFx(); break;
         case 5: _viewModel->ToggleGiftWrapMode(); break;
         case 6: _viewModel->ToggleCleanFilenames(); break;
         case 7: _viewModel->ToggleUiSounds(); break;
@@ -237,15 +237,14 @@ void DisplaySettingsBottomSheetView::ActivateChip(int idx)
 
 void DisplaySettingsBottomSheetView::RefreshChipTexts(bool force)
 {
-    static constexpr const char* FULL_PETALS[4] = { "Off", "Low", "Medium", "High" };
-
     const auto& s = _viewModel->GetAppSettings();
+    auto fxMode = AppSettings::ResolveDsBackdropFx(s.backdropFxId.GetString(), s.reducedMotion);
     u32 sig = (static_cast<u32>(s.accentPreset & 7))
         | (static_cast<u32>(s.darkModeOverride & 3) << 3)
         | (static_cast<u32>(s.themeShuffleMode & 3) << 5)
         | (static_cast<u32>(s.gridRows & 3) << 7)
         | (static_cast<u32>(s.giftWrapMode ? 1 : 0) << 9)
-        | (static_cast<u32>(s.petalDensity & 3) << 10)
+        | (static_cast<u32>(static_cast<u8>(fxMode) & 3) << 10)
         | (static_cast<u32>(s.uiSoundsEnabled ? 1 : 0) << 12)
         | (static_cast<u32>(s.bgmEnabled ? 1 : 0) << 13)
         | (static_cast<u32>(s.cleanFilenames ? 1 : 0) << 14);
@@ -266,7 +265,7 @@ void DisplaySettingsBottomSheetView::RefreshChipTexts(bool force)
     mini_snprintf(buf, sizeof(buf), "Grid: %u %s", s.gridRows, s.gridRows == 1 ? "Row" : "Rows");
     _chipLabels[3]->SetText(buf);
 
-    mini_snprintf(buf, sizeof(buf), "Petals: %s", FULL_PETALS[s.petalDensity % 4]);
+    mini_snprintf(buf, sizeof(buf), "Fx: %s", AppSettings::DsBackdropFxLabel(fxMode));
     _chipLabels[4]->SetText(buf);
 
     mini_snprintf(buf, sizeof(buf), "Gifts: %s", s.giftWrapMode ? "On" : "Off");

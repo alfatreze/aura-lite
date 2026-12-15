@@ -28,6 +28,9 @@ public:
     /// @brief Optional runtime petal density update (0 = Off .. 3 = Abundant).
     virtual void SetPetalDensity(u8 density) { (void)density; }
 
+    /// @brief Selects the DS-compatible top-screen Backdrop FX mode (0=Sakura, 1=Silk, 2=Bokeh, 3=Calm).
+    virtual void SetBackdropFxMode(u8 mode) { (void)mode; }
+
     /// @brief Applies a gentle interactive breeze impulse to ambient background particles.
     virtual void AddWindImpulse(s16 deltaPx) { (void)deltaPx; }
 

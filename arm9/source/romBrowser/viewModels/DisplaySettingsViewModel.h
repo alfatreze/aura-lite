@@ -86,6 +86,22 @@ public:
         gUiSoundService.Play(UiSound::ScrollTick);
     }
 
+    void CycleBackdropFx()
+    {
+        auto& s = _romBrowserController->GetMutableAppSettings();
+        auto cur = AppSettings::ResolveDsBackdropFx(s.backdropFxId.GetString(), s.reducedMotion);
+        auto next = static_cast<AppSettings::DsBackdropFxMode>((static_cast<u8>(cur) + 1) % 4);
+        s.backdropFxId = AppSettings::DsBackdropFxId(next);
+        if (next != AppSettings::DsBackdropFxMode::Calm)
+            s.reducedMotion = false;
+        _romBrowserController->SaveSettingsAsync();
+        _romBrowserController->NotifyThemeSettingsChanged();
+        char msg[32];
+        mini_snprintf(msg, sizeof(msg), "Backdrop: %s", AppSettings::DsBackdropFxLabel(next));
+        _romBrowserController->ShowToast(msg);
+        gUiSoundService.Play(UiSound::Confirm);
+    }
+
     void CycleBacklight()
     {
         u8 maxLvl = 3;

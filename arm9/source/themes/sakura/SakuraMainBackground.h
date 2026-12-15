@@ -16,6 +16,7 @@ public:
     void Draw(GraphicsContext& graphicsContext) override;
     void LoadResources(const ITheme& theme, const VramContext& vramContext) override;
     void SetPetalDensity(u8 density) override;
+    void SetBackdropFxMode(u8 mode) override;
     void AddWindImpulse(s16 deltaPx) override;
     void TriggerUnwrapBurst(int originX, int originY) override;
 
@@ -57,6 +58,7 @@ private:
     std::array<BurstParticle, MAX_BURST> _burst;
     fix32<12> _windGust = 0;
     int _activePetalCount = 12;
+    u8 _backdropFxMode = 0;  // 0=SakuraDrift, 1=SilkWave, 2=StarlightBokeh, 3=Calm
     u32 _tick = 0;
 
     void SpawnPetal(Petal& petal, bool initialSpread);

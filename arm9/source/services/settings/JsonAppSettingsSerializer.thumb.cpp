@@ -31,6 +31,8 @@
 #define KEY_NIGHT_THEME              "nightTheme"
 #define KEY_DAY_START_HOUR           "dayStartHour"
 #define KEY_NIGHT_START_HOUR         "nightStartHour"
+#define KEY_BACKDROP_FX_ID           "backdropFxId"
+#define KEY_REDUCED_MOTION           "reducedMotion"
 #define KEY_FAVORITES                "favorites"
 #define KEY_RECENT_FILES             "recentFiles"
 #define KEY_HIDDEN_PATHS             "hiddenPaths"
@@ -294,6 +296,8 @@ static std::unique_ptr<u8[]> writeJson(const AppSettings* appSettings, u32& leng
     json[KEY_NIGHT_THEME] = appSettings->nightTheme.GetString();
     json[KEY_DAY_START_HOUR] = appSettings->dayStartHour;
     json[KEY_NIGHT_START_HOUR] = appSettings->nightStartHour;
+    json[KEY_BACKDROP_FX_ID] = appSettings->backdropFxId.GetString();
+    json[KEY_REDUCED_MOTION] = appSettings->reducedMotion;
     serializePathArray(json, KEY_FAVORITES, appSettings->favorites);
     serializePathArray(json, KEY_RECENT_FILES, appSettings->recentFiles);
     serializePathArray(json, KEY_HIDDEN_PATHS, appSettings->hiddenPaths);
@@ -421,6 +425,8 @@ static void readJson(AppSettings* appSettings, const JsonDocument& json)
     appSettings->dayStartHour = static_cast<u8>((dsHr >= 0 && dsHr <= 23) ? dsHr : 7);
     int nsHr = json[KEY_NIGHT_START_HOUR] | static_cast<int>(appSettings->nightStartHour);
     appSettings->nightStartHour = static_cast<u8>((nsHr >= 0 && nsHr <= 23) ? nsHr : 19);
+    appSettings->backdropFxId = json[KEY_BACKDROP_FX_ID] | appSettings->backdropFxId.GetString();
+    appSettings->reducedMotion = json[KEY_REDUCED_MOTION] | appSettings->reducedMotion;
 
     RomBrowserLayout romBrowserLayout;
     if (tryParseRomBrowserLayout(json[KEY_ROM_BROWSER_LAYOUT].as<const char*>(),

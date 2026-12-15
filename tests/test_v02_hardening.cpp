@@ -3,6 +3,7 @@
 #include "services/loader/LoaderCaps.h"
 #include "fat/File.h"
 #include "services/settings/JsonAppSettingsService.h"
+#include "services/settings/BackdropFxCatalog.h"
 
 #include <cstdio>
 #include <string.h>
@@ -99,4 +100,74 @@ TEST_CASE(AuraLiteV02, AutoDayNightRtcThemeResolution)
     EXPECT_TRUE(reloaded.GetAppSettings().autoDayNight);
     EXPECT_TRUE(strcmp(reloaded.GetAppSettings().dayTheme.GetString(), "matcha-cream") == 0);
     EXPECT_TRUE(strcmp(reloaded.GetAppSettings().ResolveActiveThemeForHour(9), "matcha-cream") == 0);
+}
+
+TEST_CASE(AuraLiteV02, DsBackdropFxResolutionAndDropInParsing)
+{
+    // 1. 3DS-only IDs gracefully fall back to SakuraDrift on DS; Reduce Motion -> Calm
+    EXPECT_TRUE(AppSettings::ResolveDsBackdropFx("prism-rays", false) == AppSettings::DsBackdropFxMode::SakuraDrift);
+    EXPECT_TRUE(AppSettings::ResolveDsBackdropFx("aurora-mesh", false) == AppSettings::DsBackdropFxMode::SakuraDrift);
+    EXPECT_TRUE(AppSettings::ResolveDsBackdropFx("silk-wave", false) == AppSettings::DsBackdropFxMode::SilkWave);
+    EXPECT_TRUE(AppSettings::ResolveDsBackdropFx("starlight-bokeh", false) == AppSettings::DsBackdropFxMode::StarlightBokeh);
+    EXPECT_TRUE(AppSettings::ResolveDsBackdropFx("silk-wave", true) == AppSettings::DsBackdropFxMode::Calm);
+
+    // 2. Parse a custom Silk Wave pack with oversized DS caps & 3DS-only layers safely skipped
+    const char* silkJson = R"({
+      "schemaVersion": 1,
+      "id": "silk-wave",
+      "name": "Silk Wave",
+      "targets": ["n3ds", "o3ds", "ds"],
+      "dsFallback": "sakura-drift",
+      "layers": [
+        { "kind": "case_refraction", "tiers": { "n3ds": { "count": 5 } } },
+        { "kind": "ribbons", "opacity": 0.07, "crestOpacity": 0.20,
+          "tiers": { "ds": { "count": 9, "secondary": 99 } } }
+      ]
+    })";
+    DsBackdropFxPack silkPack;
+    EXPECT_TRUE(ParseDsBackdropEffectJson(silkJson, strlen(silkJson), silkPack));
+    EXPECT_TRUE(silkPack.supportsDs);
+    EXPECT_TRUE(silkPack.mode == AppSettings::DsBackdropFxMode::SilkWave);
+    EXPECT_TRUE(silkPack.ribbonCount <= 2 && silkPack.ribbonSegments <= 20);
+
+    // 3. Parse a 3DS-only pack -> resolves to dsFallback
+    const char* prismJson = R"({
+      "schemaVersion": 1,
+      "id": "prism-rays",
+      "name": "Prism Rays",
+      "targets": ["n3ds", "o3ds"],
+      "dsFallback": "sakura-drift",
+      "layers": [
+        { "kind": "gradient" },
+        { "kind": "case_refraction", "tiers": { "n3ds": { "count": 5 } } }
+      ]
+    })";
+    DsBackdropFxPack prismPack;
+    EXPECT_TRUE(ParseDsBackdropEffectJson(prismJson, strlen(prismJson), prismPack));
+    EXPECT_TRUE(!prismPack.supportsDs);
+    EXPECT_TRUE(prismPack.mode == AppSettings::DsBackdropFxMode::SakuraDrift);
+
+    // 4. Settings serialization round-trip preserves backdropFxId & reducedMotion
+    {
+        JsonAppSettingsService svc("/_aura/fx_settings.json");
+        svc.GetAppSettings().backdropFxId = "starlight-bokeh";
+        svc.GetAppSettings().reducedMotion = true;
+        svc.Save();
+    }
+    JsonAppSettingsService reloaded("/_aura/fx_settings.json");
+    EXPECT_TRUE(strcmp(reloaded.GetAppSettings().backdropFxId.GetString(), "starlight-bokeh") == 0);
+    EXPECT_TRUE(reloaded.GetAppSettings().reducedMotion);
+
+    // 5. SD scanner picks up /_pico/effects & /_aura/effects overrides
+    f_mkdir("/_aura");
+    f_mkdir("/_aura/effects");
+    f_mkdir("/_aura/effects/silk-wave");
+    {
+        File f;
+        EXPECT_TRUE(f.Open("/_aura/effects/silk-wave/effect.json", FA_WRITE | FA_CREATE_ALWAYS) == FR_OK);
+        u32 w = 0;
+        EXPECT_TRUE(f.Write(silkJson, static_cast<u32>(strlen(silkJson)), w) == FR_OK);
+    }
+    auto scanned = ScanDsBackdropEffects();
+    EXPECT_TRUE(scanned.size() == 1 && strcmp(scanned[0].id.GetString(), "silk-wave") == 0);
 }

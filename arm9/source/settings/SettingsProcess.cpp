@@ -144,6 +144,9 @@ void SettingsProcess::LoadTheme()
     // _topBackground->LoadResources(*_theme, _subVramContext);
     _bottomBackground = _theme->CreateRomBrowserBottomBackground();
     _bottomBackground->SetPetalDensity(_appSettingsService.GetAppSettings().petalDensity);
+    _bottomBackground->SetBackdropFxMode(static_cast<u8>(AppSettings::ResolveDsBackdropFx(
+        _appSettingsService.GetAppSettings().backdropFxId.GetString(),
+        _appSettingsService.GetAppSettings().reducedMotion)));
     _bottomBackground->LoadResources(*_theme, _mainVramContext);
 }
 

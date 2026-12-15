@@ -124,6 +124,8 @@ void App::ApplySakuraThemeCustomization(bool liveUpdate)
     if (_bottomBackground)
     {
         _bottomBackground->SetPetalDensity(s.petalDensity);
+        _bottomBackground->SetBackdropFxMode(
+            static_cast<u8>(AppSettings::ResolveDsBackdropFx(s.backdropFxId.GetString(), s.reducedMotion)));
     }
 
     if (liveUpdate)
