@@ -71,6 +71,11 @@ public:
         _romBrowserController->OpenActivityLog();
     }
 
+    bool LaunchMultiShellSwitcher()
+    {
+        return _romBrowserController->LaunchMultiShellSwitcher();
+    }
+
     void OpenSelectedGameNotes()
     {
         const FileInfo* ctx = nullptr;

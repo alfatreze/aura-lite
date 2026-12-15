@@ -53,6 +53,8 @@ public:
     void OpenGameNotes(const FileInfo* contextFile = nullptr) override;
     void OpenActivityLog() override;
     void ShuffleThemeNow() override;
+    bool HasMultiShellSwitcher() const override;
+    bool LaunchMultiShellSwitcher() override;
     void HideFile(const FileInfo& fileInfo) override;
     bool DeleteFile(const FileInfo& fileInfo) override;
     void SetSearchQuery(const char* query) override;

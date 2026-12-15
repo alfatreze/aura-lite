@@ -136,8 +136,16 @@ bool RomBrowserBottomScreenView::HandleInput(const InputProvider& inputProvider,
         return true;
     }
 
+    // L + R + SELECT jumps directly to the DS Multi-Shell Switcher version picker
+    if (lHeld && rHeld && inputProvider.Triggered(InputKey::Select))
+    {
+        _viewModel->LaunchMultiShellSwitcher();
+        return true;
+    }
+
     // L + R switches to next BGM track
-    if (lHeld && rHeld && inputProvider.Triggered(InputKey::L | InputKey::R))
+    if (lHeld && rHeld && !inputProvider.Current(InputKey::Start | InputKey::Select) &&
+        inputProvider.Triggered(InputKey::L | InputKey::R))
     {
         if (_bgmService)
         {

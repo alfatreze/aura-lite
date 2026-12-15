@@ -561,6 +561,53 @@ void RomBrowserController::ShuffleThemeNow()
     ShowToast(msg);
 }
 
+bool RomBrowserController::HasMultiShellSwitcher() const
+{
+    FILINFO fi;
+    if (f_stat("/_switcher/config.json", &fi) != FR_OK)
+        return false;
+    return (f_stat("/_picoboot.nds", &fi) == FR_OK) || (f_stat("/boot.nds", &fi) == FR_OK);
+}
+
+bool RomBrowserController::LaunchMultiShellSwitcher()
+{
+    if (!HasMultiShellSwitcher())
+    {
+        gUiSoundService.Play(UiSound::Cancel);
+        ShowToast("Switcher not installed");
+        return false;
+    }
+
+    const char* switcherPath = "/_picoboot.nds";
+    FILINFO fi;
+    if (f_stat(switcherPath, &fi) != FR_OK)
+        switcherPath = "/boot.nds";
+
+    f_mkdir("/_switcher");
+    {
+        File flag;
+        if (flag.Open("/_switcher/force_menu", FA_WRITE | FA_CREATE_ALWAYS) == FR_OK)
+        {
+            u32 bw = 0;
+            const char one = '1';
+            flag.Write(&one, 1, bw);
+            flag.Close();
+        }
+    }
+
+    auto* loadParams = pload_getLoadParams();
+    StringUtil::Copy(loadParams->romPath, switcherPath, sizeof(loadParams->romPath));
+    loadParams->savePath[0] = 0;
+    loadParams->arguments[0] = 0;
+    loadParams->argumentsLength = 0;
+    pload_setCheatData(nullptr);
+
+    gUiSoundService.Play(UiSound::DrawerSlide);
+    ShowToast("Opening Switcher...");
+    gProcessManager.Goto<PicoLoaderProcess>();
+    return true;
+}
+
 void RomBrowserController::HideFile(const FileInfo& fileInfo)
 {
     if (_appSettingsService->GetAppSettings().kioskMode)

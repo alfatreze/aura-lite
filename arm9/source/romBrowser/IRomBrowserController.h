@@ -59,6 +59,8 @@ public:
     virtual void OpenGameNotes(const FileInfo* contextFile = nullptr) = 0;
     virtual void OpenActivityLog() = 0;
     virtual void ShuffleThemeNow() = 0;
+    virtual bool HasMultiShellSwitcher() const = 0;
+    virtual bool LaunchMultiShellSwitcher() = 0;
     virtual void HideFile(const FileInfo& fileInfo) = 0;
     virtual bool DeleteFile(const FileInfo& fileInfo) = 0;
     virtual void SetSearchQuery(const char* query) = 0;
