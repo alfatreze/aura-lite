@@ -6,6 +6,7 @@ enum class RomBrowserState
     Browser,
     GameInfo,
     Cheats,
+    Search,
     LoadingFolder,
     Launching,
     DisplaySettings,

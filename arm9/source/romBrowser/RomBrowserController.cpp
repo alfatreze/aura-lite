@@ -1,18 +1,57 @@
 #include "common.h"
+#include <algorithm>
 #include <array>
 #include <string.h>
+#include "core/mini-printf.h"
+#include "core/StringUtil.h"
 #include "fat/Directory.h"
+#include "fat/File.h"
+#include "bgm/UiSoundService.h"
 #include "picoLoaderBootstrap.h"
 #include "PicoLoaderProcess.h"
 #include "settings/SettingsProcess.h"
 #include "FileType/ExtensionFileTypeProvider.h"
 #include "FileType/FileType.h"
+#include "FileType/Nds/NdsFileType.h"
+#include "FileType/Text/TextFileType.h"
+#include "FileType/Image/ImageFileType.h"
+#include "viewer/ViewerRequest.h"
+#include "viewer/TextViewerProcess.h"
+#include "viewer/ImageViewerProcess.h"
 #include "SdFolderFactory.h"
 #include "services/settings/IAppSettingsService.h"
 #include "cheats/UsrCheatRepositoryFactory.h"
 #include "cheats/EmptyCheatRepository.h"
 #include "cheats/PicoLoaderCheatDataFactory.h"
 #include "RomBrowserController.h"
+
+namespace
+{
+    void buildSavePathForRom(const char* romPath, u8 saveSlot, char* outPath, u32 maxLen)
+    {
+        StringUtil::Copy(outPath, romPath, maxLen);
+        char* lastSlash = strrchr(outPath, '/');
+        char* lastDot = strrchr(lastSlash ? lastSlash + 1 : outPath, '.');
+        if (lastDot)
+            *lastDot = 0;
+
+        char ext[8];
+        if (saveSlot > 0 && saveSlot <= 3)
+            mini_snprintf(ext, sizeof(ext), ".sav%u", saveSlot);
+        else
+            StringUtil::Copy(ext, ".sav", sizeof(ext));
+
+        strlcat(outPath, ext, maxLen);
+    }
+
+    void extractStem(const char* fileName, char* outStem, u32 maxLen)
+    {
+        StringUtil::Copy(outStem, fileName, maxLen);
+        char* dot = strrchr(outStem, '.');
+        if (dot && dot > outStem)
+            *dot = 0;
+    }
+}
 
 RomBrowserController::RomBrowserController(
     IAppSettingsService* appSettingsService, TaskQueueBase* ioTaskQueue,
@@ -23,6 +62,7 @@ RomBrowserController::RomBrowserController(
 
 void RomBrowserController::NavigateUp()
 {
+    _searchQuery[0] = 0;
     if (_viewMode != RomBrowserViewMode::Filesystem)
     {
         NavigateToPath(_lastFilesystemDir);
@@ -33,6 +73,7 @@ void RomBrowserController::NavigateUp()
 
 void RomBrowserController::NavigateToPath(const TCHAR* name)
 {
+    _searchQuery[0] = 0;
     _pendingViewMode = RomBrowserViewMode::Filesystem;
     StringUtil::Copy(_navigatePath, name, sizeof(_navigatePath) / sizeof(_navigatePath[0]));
     _stateMachine.Fire(RomBrowserStateTrigger::Navigate);
@@ -68,6 +109,11 @@ void RomBrowserController::HideCheats()
 
 void RomBrowserController::ShowDisplaySettings()
 {
+    if (_appSettingsService->GetAppSettings().kioskMode)
+    {
+        gUiSoundService.Play(UiSound::Cancel);
+        return;
+    }
     _stateMachine.Fire(RomBrowserStateTrigger::ShowDisplaySettings);
 }
 
@@ -76,18 +122,38 @@ void RomBrowserController::HideDisplaySettings()
     if (_saveSettingsPending)
     {
         _saveSettingsPending = false;
-        _ioTaskQueue->Enqueue([this] (const vu8& cancelRequested)
-        {
-            _appSettingsService->Save();
-            return TaskResult<void>::Completed();
-        });
+        SaveSettingsAsync();
     }
     _stateMachine.Fire(RomBrowserStateTrigger::HideDisplaySettings);
 }
 
+void RomBrowserController::ShowSearch()
+{
+    _stateMachine.Fire(RomBrowserStateTrigger::ShowSearch);
+}
+
+void RomBrowserController::HideSearch()
+{
+    _stateMachine.Fire(RomBrowserStateTrigger::HideSearch);
+}
+
 void RomBrowserController::GotoSettingsScreen()
 {
+    if (_appSettingsService->GetAppSettings().kioskMode)
+    {
+        gUiSoundService.Play(UiSound::Cancel);
+        return;
+    }
     _stateMachine.Fire(RomBrowserStateTrigger::GotoSettingsScreen);
+}
+
+void RomBrowserController::SaveSettingsAsync()
+{
+    _ioTaskQueue->Enqueue([this] (const vu8& cancelRequested)
+    {
+        _appSettingsService->Save();
+        return TaskResult<void>::Completed();
+    });
 }
 
 void RomBrowserController::CycleLayout()
@@ -110,16 +176,15 @@ void RomBrowserController::CycleLayout()
             break;
     }
     _appSettingsService->GetAppSettings().romBrowserDisplaySettings = settings;
-    _ioTaskQueue->Enqueue([this] (const vu8& cancelRequested)
-    {
-        _appSettingsService->Save();
-        return TaskResult<void>::Completed();
-    });
+    SaveSettingsAsync();
+    gUiSoundService.Play(UiSound::Confirm);
     _stateMachine.Fire(RomBrowserStateTrigger::ChangeDisplayMode);
 }
 
 void RomBrowserController::ToggleFavoritesView()
 {
+    _searchQuery[0] = 0;
+    gUiSoundService.Play(UiSound::Confirm);
     if (_viewMode == RomBrowserViewMode::Favorites)
     {
         NavigateToPath(_lastFilesystemDir);
@@ -133,6 +198,8 @@ void RomBrowserController::ToggleFavoritesView()
 
 void RomBrowserController::ToggleRecentView()
 {
+    _searchQuery[0] = 0;
+    gUiSoundService.Play(UiSound::Confirm);
     if (_viewMode == RomBrowserViewMode::Recent)
     {
         NavigateToPath(_lastFilesystemDir);
@@ -176,6 +243,18 @@ bool RomBrowserController::IsFavorite(const FileInfo& fileInfo) const
     return false;
 }
 
+void RomBrowserController::RemovePathFromList(std::vector<String<char, 256>>& list, const char* fullPath)
+{
+    for (auto it = list.begin(); it != list.end(); ++it)
+    {
+        if (strcasecmp(it->GetString(), fullPath) == 0)
+        {
+            list.erase(it);
+            break;
+        }
+    }
+}
+
 void RomBrowserController::ToggleFavorite(const FileInfo& fileInfo)
 {
     if (fileInfo.GetFileType()->GetClassification() == FileTypeClassification::Folder)
@@ -201,17 +280,204 @@ void RomBrowserController::ToggleFavorite(const FileInfo& fileInfo)
         favorites.emplace_back(fullPath);
     }
 
-    _ioTaskQueue->Enqueue([this] (const vu8& cancelRequested)
-    {
-        _appSettingsService->Save();
-        return TaskResult<void>::Completed();
-    });
+    gUiSoundService.Play(UiSound::FavoriteToggle);
+    SaveSettingsAsync();
 
     if (_viewMode == RomBrowserViewMode::Favorites && _stateMachine.GetCurrentState() == RomBrowserState::Browser)
     {
         _pendingViewMode = RomBrowserViewMode::Favorites;
         _stateMachine.Fire(RomBrowserStateTrigger::Navigate);
     }
+}
+
+u8 RomBrowserController::GetGameSaveSlot(const FileInfo& fileInfo) const
+{
+    char fullPath[256];
+    GetFullPathForFile(fileInfo, fullPath, sizeof(fullPath));
+    const auto* meta = _appSettingsService->GetAppSettings().FindGameMeta(fullPath);
+    return meta ? meta->saveSlot : 0;
+}
+
+u8 RomBrowserController::CycleGameSaveSlot(const FileInfo& fileInfo)
+{
+    char fullPath[256];
+    GetFullPathForFile(fileInfo, fullPath, sizeof(fullPath));
+    auto& meta = _appSettingsService->GetAppSettings().GetOrCreateGameMeta(fullPath);
+    meta.saveSlot = static_cast<u8>((meta.saveSlot + 1) & 3);
+    gUiSoundService.Play(UiSound::Confirm);
+    SaveSettingsAsync();
+    return meta.saveSlot;
+}
+
+bool RomBrowserController::BackupGameSave(const FileInfo& fileInfo, char* outStatus, u32 maxLen)
+{
+    char fullPath[256];
+    GetFullPathForFile(fileInfo, fullPath, sizeof(fullPath));
+    u8 slot = GetGameSaveSlot(fileInfo);
+
+    char srcSavePath[256];
+    buildSavePathForRom(fullPath, slot, srcSavePath, sizeof(srcSavePath));
+
+    auto srcFile = std::make_unique<File>();
+    if (srcFile->Open(srcSavePath, FA_READ | FA_OPEN_EXISTING) != FR_OK)
+    {
+        gUiSoundService.Play(UiSound::Cancel);
+        StringUtil::Copy(outStatus, "No .sav found", maxLen);
+        return false;
+    }
+
+    f_mkdir("/_pico");
+    f_mkdir("/_pico/backups");
+
+    char stem[160];
+    extractStem(fileInfo.GetFileName(), stem, sizeof(stem));
+
+    char dstPath[256];
+    if (slot > 0)
+        mini_snprintf(dstPath, sizeof(dstPath), "/_pico/backups/%s_s%u.sav", stem, slot);
+    else
+        mini_snprintf(dstPath, sizeof(dstPath), "/_pico/backups/%s.sav", stem);
+
+    auto dstFile = std::make_unique<File>();
+    if (dstFile->Open(dstPath, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
+    {
+        gUiSoundService.Play(UiSound::Cancel);
+        StringUtil::Copy(outStatus, "Backup write err", maxLen);
+        return false;
+    }
+
+    constexpr u32 CHUNK_SIZE = 4096;
+    auto buffer = std::make_unique_for_overwrite<u8[]>(CHUNK_SIZE);
+    u32 remaining = srcFile->GetSize();
+    bool ok = true;
+    while (remaining > 0)
+    {
+        u32 toRead = remaining < CHUNK_SIZE ? remaining : CHUNK_SIZE;
+        u32 readBytes = 0;
+        u32 writtenBytes = 0;
+        if (srcFile->Read(buffer.get(), toRead, readBytes) != FR_OK || readBytes == 0 ||
+            dstFile->Write(buffer.get(), readBytes, writtenBytes) != FR_OK || writtenBytes != readBytes)
+        {
+            ok = false;
+            break;
+        }
+        remaining -= readBytes;
+    }
+    dstFile->Close();
+    srcFile->Close();
+
+    if (ok)
+    {
+        gUiSoundService.Play(UiSound::Confirm);
+        StringUtil::Copy(outStatus, "Backup saved!", maxLen);
+    }
+    else
+    {
+        gUiSoundService.Play(UiSound::Cancel);
+        StringUtil::Copy(outStatus, "Backup failed", maxLen);
+    }
+    return ok;
+}
+
+bool RomBrowserController::GetGameCheatsEnabled(const FileInfo& fileInfo) const
+{
+    char fullPath[256];
+    GetFullPathForFile(fileInfo, fullPath, sizeof(fullPath));
+    const auto* meta = _appSettingsService->GetAppSettings().FindGameMeta(fullPath);
+    return meta ? meta->cheatsEnabled : true;
+}
+
+bool RomBrowserController::ToggleGameCheats(const FileInfo& fileInfo)
+{
+    char fullPath[256];
+    GetFullPathForFile(fileInfo, fullPath, sizeof(fullPath));
+    auto& meta = _appSettingsService->GetAppSettings().GetOrCreateGameMeta(fullPath);
+    meta.cheatsEnabled = !meta.cheatsEnabled;
+    gUiSoundService.Play(UiSound::Confirm);
+    SaveSettingsAsync();
+    return meta.cheatsEnabled;
+}
+
+void RomBrowserController::HideFile(const FileInfo& fileInfo)
+{
+    if (_appSettingsService->GetAppSettings().kioskMode)
+    {
+        gUiSoundService.Play(UiSound::Cancel);
+        return;
+    }
+
+    char fullPath[256];
+    GetFullPathForFile(fileInfo, fullPath, sizeof(fullPath));
+    auto& hidden = _appSettingsService->GetAppSettings().hiddenPaths;
+    for (const auto& entry : hidden)
+    {
+        if (strcasecmp(entry.GetString(), fullPath) == 0)
+            return;
+    }
+    if (hidden.size() < AppSettings::MAX_HIDDEN)
+    {
+        hidden.emplace_back(fullPath);
+    }
+    gUiSoundService.Play(UiSound::Confirm);
+    SaveSettingsAsync();
+    _stateMachine.Fire(RomBrowserStateTrigger::ChangeDisplayMode);
+}
+
+bool RomBrowserController::DeleteFile(const FileInfo& fileInfo)
+{
+    if (_appSettingsService->GetAppSettings().kioskMode ||
+        fileInfo.IsReadOnly() ||
+        fileInfo.GetFileType()->GetClassification() == FileTypeClassification::Folder)
+    {
+        gUiSoundService.Play(UiSound::Cancel);
+        return false;
+    }
+
+    char fullPath[256];
+    GetFullPathForFile(fileInfo, fullPath, sizeof(fullPath));
+    if (f_unlink(fullPath) != FR_OK)
+    {
+        gUiSoundService.Play(UiSound::Cancel);
+        return false;
+    }
+
+    auto& settings = _appSettingsService->GetAppSettings();
+    RemovePathFromList(settings.favorites, fullPath);
+    RemovePathFromList(settings.recentFiles, fullPath);
+    RemovePathFromList(settings.hiddenPaths, fullPath);
+    if (strcasecmp(settings.lastUsedFilePath.GetString(), fullPath) == 0)
+    {
+        settings.lastUsedFilePath = "";
+    }
+    SaveSettingsAsync();
+    gUiSoundService.Play(UiSound::Confirm);
+
+    if (_viewMode == RomBrowserViewMode::Favorites)
+    {
+        _pendingViewMode = RomBrowserViewMode::Favorites;
+        _stateMachine.Fire(RomBrowserStateTrigger::Navigate);
+    }
+    else if (_viewMode == RomBrowserViewMode::Recent)
+    {
+        _pendingViewMode = RomBrowserViewMode::Recent;
+        _stateMachine.Fire(RomBrowserStateTrigger::Navigate);
+    }
+    else
+    {
+        NavigateToPath(_lastFilesystemDir);
+    }
+    return true;
+}
+
+void RomBrowserController::SetSearchQuery(const char* query)
+{
+    char next[40];
+    StringUtil::Copy(next, query ? query : "", sizeof(next));
+    if (strcmp(_searchQuery, next) == 0)
+        return;
+
+    StringUtil::Copy(_searchQuery, next, sizeof(_searchQuery));
+    _stateMachine.Fire(RomBrowserStateTrigger::ChangeDisplayMode);
 }
 
 bool RomBrowserController::TryQuickBootLastGame()
@@ -278,6 +544,12 @@ void RomBrowserController::Update()
         case RomBrowserState::Start:
         {
             LOG_DEBUG("RomBrowserState::Start\n");
+            char returnPath[256];
+            if (ViewerRequest::ConsumeReturnPath(returnPath, sizeof(returnPath)))
+            {
+                NavigateToPath(returnPath);
+                break;
+            }
             const auto& lastUsed = _appSettingsService->GetAppSettings().lastUsedFilePath;
             if (strlen(lastUsed.GetString()) != 0)
             {
@@ -360,7 +632,6 @@ void RomBrowserController::HandleNavigateTrigger()
             _cheatRepository = UsrCheatRepositoryFactory().FromUsrCheatDat("/_pico/usrcheat.dat");
             if (!_cheatRepository)
             {
-                // When usrcheat.dat is not found or cannot be read use a dummy empty cheat repository
                 _cheatRepository = std::make_unique<EmptyCheatRepository>();
             }
         }
@@ -418,6 +689,22 @@ void RomBrowserController::HandleFolderLoadDoneTrigger()
 void RomBrowserController::HandleLaunchTrigger()
 {
     LOG_DEBUG("RomBrowserStateTrigger::Launch\n");
+    if (_triggerFileInfo.GetFileType() == &TextFileType::sInstance)
+    {
+        char fullPath[256];
+        GetFullPathForFile(_triggerFileInfo, fullPath, sizeof(fullPath));
+        ViewerRequest::SetTarget(fullPath, fullPath);
+        gProcessManager.Goto<TextViewerProcess>();
+        return;
+    }
+    if (_triggerFileInfo.GetFileType() == &ImageFileType::sInstance)
+    {
+        char fullPath[256];
+        GetFullPathForFile(_triggerFileInfo, fullPath, sizeof(fullPath));
+        ViewerRequest::SetTarget(fullPath, fullPath);
+        gProcessManager.Goto<ImageViewerProcess>();
+        return;
+    }
     _ioTaskQueue->Enqueue([this] (const vu8& cancelRequested)
     {
         if (!_cheatRepository)
@@ -452,14 +739,7 @@ void RomBrowserController::RecordRecentFile(const char* fullPath)
         return;
 
     auto& recent = _appSettingsService->GetAppSettings().recentFiles;
-    for (auto it = recent.begin(); it != recent.end(); ++it)
-    {
-        if (strcasecmp(it->GetString(), fullPath) == 0)
-        {
-            recent.erase(it);
-            break;
-        }
-    }
+    RemovePathFromList(recent, fullPath);
     recent.insert(recent.begin(), String<char, 256>(fullPath));
     if (recent.size() > AppSettings::MAX_RECENT)
     {
@@ -470,8 +750,12 @@ void RomBrowserController::RecordRecentFile(const char* fullPath)
 void RomBrowserController::UpdateLastUsedFilepath()
 {
     GetFullPathForFile(_triggerFileInfo, _navigatePath, sizeof(_navigatePath));
-    _appSettingsService->GetAppSettings().lastUsedFilePath = _navigatePath;
+    auto& settings = _appSettingsService->GetAppSettings();
+    settings.lastUsedFilePath = _navigatePath;
     RecordRecentFile(_navigatePath);
+    auto& meta = settings.GetOrCreateGameMeta(_navigatePath);
+    if (meta.playCount < 65000)
+        meta.playCount++;
     _appSettingsService->Save();
 }
 
@@ -481,6 +765,14 @@ void RomBrowserController::SetPicoLoaderParams() const
     loadParams->savePath[0] = 0;
     loadParams->arguments[0] = 0;
     loadParams->argumentsLength = 0;
+    if (_triggerFileInfo.GetFileType() == &NdsFileType::sInstance)
+    {
+        const auto* meta = _appSettingsService->GetAppSettings().FindGameMeta(_navigatePath);
+        if (meta && meta->saveSlot > 0)
+        {
+            buildSavePathForRom(_navigatePath, meta->saveSlot, loadParams->savePath, sizeof(loadParams->savePath));
+        }
+    }
     if (_triggerFileInfo.GetFileType()->TrySetLaunchParameters(loadParams, _navigatePath))
     {
         gProcessManager.Goto<PicoLoaderProcess>();
@@ -493,6 +785,12 @@ void RomBrowserController::SetPicoLoaderParams() const
 
 void RomBrowserController::LoadCheats() const
 {
+    const auto* meta = _appSettingsService->GetAppSettings().FindGameMeta(_navigatePath);
+    if (meta && !meta->cheatsEnabled)
+    {
+        pload_setCheatData(nullptr);
+        return;
+    }
     auto cheats = _cheatRepository->GetCheatsForGame(_triggerFileInfo.GetFastFileRef());
     auto cheatData = PicoLoaderCheatDataFactory().CreateCheatData(cheats);
     pload_setCheatData(cheatData);

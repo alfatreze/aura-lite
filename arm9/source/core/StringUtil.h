@@ -29,4 +29,8 @@ public:
     /// @param src The source string (null terminated).
     /// @param dstLength The length of the destination buffer in char16_t characters.
     static u32 Copy(char16_t* dst, const char* src, u32 dstLength);
+
+    /// @brief Strips scene numbers, trailing region/revision tags, and file extension
+    ///        for cleaner ROM list presentation without losing fallback identity.
+    static u32 CleanRomDisplayName(char* dst, const char* fileName, u32 dstLength);
 };

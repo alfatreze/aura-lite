@@ -2,13 +2,11 @@
 #include "../viewModels/RomBrowserViewModel.h"
 #include "../views/IconGridItemView.h"
 #include "gui/GraphicsContext.h"
-#include "backIcon.h"
-#include "settingsIcon.h"
-#include "heartIcon.h"
-#include "recentIcon.h"
-#include "listIcon.h"
 #include "gui/IVramManager.h"
 #include "gui/input/InputProvider.h"
+#include "bgm/IBgmService.h"
+#include "bgm/UiSoundService.h"
+#include "systemIpc.h"
 #include "RomBrowserBottomScreenView.h"
 
 RomBrowserBottomScreenView::RomBrowserBottomScreenView(
@@ -26,6 +24,14 @@ RomBrowserBottomScreenView::RomBrowserBottomScreenView(
     , _vblankTextureLoader(vblankTextureLoader)
 {
     _romBrowserAppBarView->SetParent(this);
+    _viewModel->GetRomBrowserAppBarViewModel()->SetRandomGameCallback([] (void* arg)
+    {
+        auto* self = static_cast<RomBrowserBottomScreenView*>(arg);
+        if (self->_romBrowserView && self->_lastFocusManager)
+        {
+            self->_romBrowserView->SelectRandomGame(*self->_lastFocusManager);
+        }
+    }, this);
 }
 
 void RomBrowserBottomScreenView::InitVram(const VramContext& vramContext)
@@ -107,6 +113,74 @@ SharedPtr<View> RomBrowserBottomScreenView::MoveFocus(const SharedPtr<View>& cur
 
 bool RomBrowserBottomScreenView::HandleInput(const InputProvider& inputProvider, FocusManager& focusManager)
 {
+    _lastFocusManager = &focusManager;
+
+    const bool lHeld = inputProvider.Current(InputKey::L);
+    const bool rHeld = inputProvider.Current(InputKey::R);
+
+    // L + R + START toggles Kiosk Lock even while locked
+    if (lHeld && rHeld && inputProvider.Triggered(InputKey::Start))
+    {
+        auto* controller = _viewModel->GetRomBrowserViewModel().IsValid()
+            ? _viewModel->GetRomBrowserViewModel()->GetRomBrowserController()
+            : nullptr;
+        if (controller)
+        {
+            auto& settings = controller->GetMutableAppSettings();
+            settings.kioskMode = !settings.kioskMode;
+            controller->SaveSettingsAsync();
+            gUiSoundService.Play(UiSound::FavoriteToggle);
+        }
+        return true;
+    }
+
+    // L + R switches to next BGM track
+    if (lHeld && rHeld && inputProvider.Triggered(InputKey::L | InputKey::R))
+    {
+        if (_bgmService)
+        {
+            _bgmService->NextTrack();
+            gUiSoundService.Play(UiSound::Confirm);
+        }
+        return true;
+    }
+
+    if (lHeld)
+    {
+        if (inputProvider.Triggered(InputKey::Y))
+        {
+            sys_cycleBacklightLevel();
+            gUiSoundService.Play(UiSound::ScrollTick);
+            return true;
+        }
+        if (inputProvider.Triggered(InputKey::X))
+        {
+            if (_romBrowserView)
+                _romBrowserView->SelectRandomGame(focusManager);
+            return true;
+        }
+        if (inputProvider.Triggered(InputKey::Select))
+        {
+            _viewModel->ShowSearch();
+            return true;
+        }
+    }
+
+    // Single shoulder L / R performs A-Z Letter Jump
+    if (_romBrowserView)
+    {
+        if (inputProvider.Triggered(InputKey::L) && !rHeld)
+        {
+            _romBrowserView->JumpByLetter(-1, focusManager);
+            return true;
+        }
+        if (inputProvider.Triggered(InputKey::R) && !lHeld)
+        {
+            _romBrowserView->JumpByLetter(1, focusManager);
+            return true;
+        }
+    }
+
     if (inputProvider.Triggered(InputKey::B))
     {
         _viewModel->NavigateUp();
@@ -137,6 +211,7 @@ bool RomBrowserBottomScreenView::HandleInput(const InputProvider& inputProvider,
 
 void RomBrowserBottomScreenView::HandlePenDown(const Point& touchPoint, FocusManager& focusManager)
 {
+    _lastFocusManager = &focusManager;
     _romBrowserAppBarView->HandlePenDown(touchPoint, focusManager);
     if (_romBrowserView && _viewModel->IsRomBrowserVisible())
     {

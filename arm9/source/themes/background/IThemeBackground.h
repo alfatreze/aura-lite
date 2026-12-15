@@ -24,6 +24,9 @@ public:
     /// @param theme The theme the background belongs to.
     /// @param vramContext The vram context.
     virtual void LoadResources(const ITheme& theme, const VramContext& vramContext) { }
+
+    /// @brief Optional runtime petal density update (0 = Off .. 3 = Abundant).
+    virtual void SetPetalDensity(u8 density) { (void)density; }
 };
 
 inline IThemeBackground::~IThemeBackground() { }

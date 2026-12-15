@@ -32,13 +32,14 @@ private:
         APP_BAR_BUTTON_BACK = 0,
         APP_BAR_BUTTON_FAVORITE = 1,
         APP_BAR_BUTTON_RECENT = 2,
-        APP_BAR_BUTTON_DISPLAY_SETTINGS = 3
+        APP_BAR_BUTTON_SEARCH = 3,
+        APP_BAR_BUTTON_RANDOM = 4,
+        APP_BAR_BUTTON_DISPLAY_SETTINGS = 5
     };
 
     RomBrowserAppBarViewModel* _viewModel;
     SharedPtr<AppBarView> _appBarView;
 
-    RomBrowserAppBarView(
-        RomBrowserAppBarViewModel* viewModel, const RomBrowserDisplayMode& displayMode,
-        const IRomBrowserViewFactory* romBrowserViewFactory);
+    RomBrowserAppBarView(RomBrowserAppBarViewModel* viewModel,
+        const RomBrowserDisplayMode& displayMode, const IRomBrowserViewFactory* romBrowserViewFactory);
 };

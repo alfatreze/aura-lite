@@ -20,6 +20,7 @@ public:
         return state == RomBrowserState::Browser
             || state == RomBrowserState::GameInfo
             || state == RomBrowserState::Cheats
+            || state == RomBrowserState::Search
             || state == RomBrowserState::DisplaySettings
             || state == RomBrowserState::Launching
             || state == RomBrowserState::GoingToSettingsScreen;
@@ -45,9 +46,19 @@ public:
         _romBrowserController->ShowDisplaySettings();
     }
 
+    void ShowSearch()
+    {
+        _romBrowserController->ShowSearch();
+    }
+
     void CycleLayout()
     {
         _romBrowserController->CycleLayout();
+    }
+
+    bool IsKioskMode() const
+    {
+        return _romBrowserController->GetAppSettings().kioskMode;
     }
 
     void ToggleSelectedFavorite()

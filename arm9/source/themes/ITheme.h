@@ -27,6 +27,10 @@ public:
     virtual bool OpenThemeFile(File& file, const TCHAR* subPath) const = 0;
 
     virtual const MaterialColorScheme& GetMaterialColorScheme() const = 0;
+
+    virtual Rgb<8, 8, 8> GetDefaultPrimaryColor() const = 0;
+    virtual bool GetDefaultDarkMode() const = 0;
+    virtual void UpdateColorScheme(const Rgb<8, 8, 8>& primaryColor, bool darkMode) = 0;
 };
 
 inline ITheme::~ITheme() { }

@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include "gui/views/RecyclerViewBase.h"
 
@@ -31,6 +32,14 @@ public:
     int GetSelectedItem() const override
     {
         return _selectedItem ? _selectedItem->itemIdx : -1;
+    }
+
+    void SelectItem(int itemIdx, FocusManager& focusManager) override
+    {
+        if (_itemCount == 0)
+            return;
+        SetSelectedItem(std::clamp(itemIdx, 0, static_cast<int>(_itemCount) - 1), false);
+        Focus(focusManager);
     }
 
 protected:

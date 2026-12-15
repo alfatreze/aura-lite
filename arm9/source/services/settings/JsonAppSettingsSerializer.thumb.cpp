@@ -7,15 +7,29 @@
 
 #pragma GCC optimize("Os")
 
-#define JSON_RESERVED_SIZE  16384
+#define JSON_RESERVED_SIZE  40960
 
 #define KEY_LANGUAGE                 "language"
 #define KEY_ROM_BROWSER_LAYOUT       "romBrowserLayout"
 #define KEY_ROM_BROWSER_SORT_MODE    "romBrowserSortMode"
 #define KEY_THEME                    "theme"
 #define KEY_LAST_USED_FILE_PATH      "lastUsedFilePath"
+#define KEY_ACCENT_PRESET            "accentPreset"
+#define KEY_DARK_MODE_OVERRIDE       "darkModeOverride"
+#define KEY_PETAL_DENSITY            "petalDensity"
+#define KEY_UI_SOUNDS_ENABLED        "uiSoundsEnabled"
+#define KEY_BGM_ENABLED              "bgmEnabled"
+#define KEY_CLEAN_FILENAMES          "cleanFilenames"
+#define KEY_SHOW_CALENDAR            "showCalendar"
+#define KEY_KIOSK_MODE               "kioskMode"
 #define KEY_FAVORITES                "favorites"
 #define KEY_RECENT_FILES             "recentFiles"
+#define KEY_HIDDEN_PATHS             "hiddenPaths"
+#define KEY_GAME_META                "gameMeta"
+#define KEY_META_PATH                "path"
+#define KEY_META_PLAY_COUNT          "playCount"
+#define KEY_META_SAVE_SLOT           "saveSlot"
+#define KEY_META_CHEATS_ENABLED      "cheatsEnabled"
 #define KEY_FILE_ASSOCIATIONS        "fileAssociations"
 #define KEY_FILE_ASSOCIATIONS_APPLICATION_PATH  "appPath"
 
@@ -70,6 +84,8 @@ static const char* serializeRomBrowserSortMode(RomBrowserSortMode romBrowserSort
             return "NameDescending";
         case RomBrowserSortMode::LastModified:
             return "LastModified";
+        case RomBrowserSortMode::MostPlayed:
+            return "MostPlayed";
         default:
             return "";
     }
@@ -87,6 +103,8 @@ static bool tryParseRomBrowserSortMode(
         romBrowserSortMode = RomBrowserSortMode::NameDescending;
     else if (!strcasecmp(romBrowserDisplayModeString, "LastModified"))
         romBrowserSortMode = RomBrowserSortMode::LastModified;
+    else if (!strcasecmp(romBrowserDisplayModeString, "MostPlayed"))
+        romBrowserSortMode = RomBrowserSortMode::MostPlayed;
     else
         return false;
 
@@ -153,6 +171,45 @@ static void parsePathArray(const JsonArrayConst& array, std::vector<String<char,
     }
 }
 
+static void serializeGameMeta(DynamicJsonDocument& json, const std::vector<GameEntryMeta>& gameMeta)
+{
+    auto array = json[KEY_GAME_META].to<JsonArray>();
+    for (const auto& entry : gameMeta)
+    {
+        if (entry.path.GetString()[0] == 0)
+            continue;
+        if (entry.playCount == 0 && entry.saveSlot == 0 && entry.cheatsEnabled)
+            continue;
+        auto obj = array.createNestedObject();
+        obj[KEY_META_PATH] = entry.path.GetString();
+        obj[KEY_META_PLAY_COUNT] = entry.playCount;
+        obj[KEY_META_SAVE_SLOT] = entry.saveSlot;
+        obj[KEY_META_CHEATS_ENABLED] = entry.cheatsEnabled;
+    }
+}
+
+static void parseGameMeta(const JsonArrayConst& array, std::vector<GameEntryMeta>& outMeta)
+{
+    outMeta.clear();
+    if (array.isNull())
+        return;
+
+    for (auto entry : array)
+    {
+        if (outMeta.size() >= AppSettings::MAX_GAME_META)
+            break;
+        const char* path = entry[KEY_META_PATH].as<const char*>();
+        if (!path || path[0] == 0)
+            continue;
+        outMeta.emplace_back();
+        auto& item = outMeta.back();
+        item.path = path;
+        item.playCount = entry[KEY_META_PLAY_COUNT] | static_cast<u16>(0);
+        item.saveSlot = static_cast<u8>((entry[KEY_META_SAVE_SLOT] | 0) & 3);
+        item.cheatsEnabled = entry[KEY_META_CHEATS_ENABLED] | true;
+    }
+}
+
 static std::unique_ptr<u8[]> writeJson(const AppSettings* appSettings, u32& length)
 {
     DynamicJsonDocument json(JSON_RESERVED_SIZE);
@@ -161,8 +218,18 @@ static std::unique_ptr<u8[]> writeJson(const AppSettings* appSettings, u32& leng
     json[KEY_ROM_BROWSER_SORT_MODE] = serializeRomBrowserSortMode(appSettings->romBrowserDisplaySettings.sortMode);
     json[KEY_THEME] = appSettings->theme.GetString();
     json[KEY_LAST_USED_FILE_PATH] = appSettings->lastUsedFilePath.GetString();
+    json[KEY_ACCENT_PRESET] = appSettings->accentPreset;
+    json[KEY_DARK_MODE_OVERRIDE] = appSettings->darkModeOverride;
+    json[KEY_PETAL_DENSITY] = appSettings->petalDensity;
+    json[KEY_UI_SOUNDS_ENABLED] = appSettings->uiSoundsEnabled;
+    json[KEY_BGM_ENABLED] = appSettings->bgmEnabled;
+    json[KEY_CLEAN_FILENAMES] = appSettings->cleanFilenames;
+    json[KEY_SHOW_CALENDAR] = appSettings->showCalendar;
+    json[KEY_KIOSK_MODE] = appSettings->kioskMode;
     serializePathArray(json, KEY_FAVORITES, appSettings->favorites);
     serializePathArray(json, KEY_RECENT_FILES, appSettings->recentFiles);
+    serializePathArray(json, KEY_HIDDEN_PATHS, appSettings->hiddenPaths);
+    serializeGameMeta(json, appSettings->gameMeta);
     serializeFileAssociations(json, appSettings);
 
     u32 outputSize = measureJsonPretty(json);
@@ -201,6 +268,14 @@ static void readJson(AppSettings* appSettings, const JsonDocument& json)
     appSettings->language = json[KEY_LANGUAGE] | appSettings->language.GetString();
     appSettings->theme = json[KEY_THEME] | appSettings->theme.GetString();
     appSettings->lastUsedFilePath = json[KEY_LAST_USED_FILE_PATH] | appSettings->lastUsedFilePath.GetString();
+    appSettings->accentPreset = static_cast<u8>(json[KEY_ACCENT_PRESET] | appSettings->accentPreset);
+    appSettings->darkModeOverride = static_cast<u8>(json[KEY_DARK_MODE_OVERRIDE] | appSettings->darkModeOverride);
+    appSettings->petalDensity = static_cast<u8>(json[KEY_PETAL_DENSITY] | appSettings->petalDensity);
+    appSettings->uiSoundsEnabled = json[KEY_UI_SOUNDS_ENABLED] | appSettings->uiSoundsEnabled;
+    appSettings->bgmEnabled = json[KEY_BGM_ENABLED] | appSettings->bgmEnabled;
+    appSettings->cleanFilenames = json[KEY_CLEAN_FILENAMES] | appSettings->cleanFilenames;
+    appSettings->showCalendar = json[KEY_SHOW_CALENDAR] | appSettings->showCalendar;
+    appSettings->kioskMode = json[KEY_KIOSK_MODE] | appSettings->kioskMode;
 
     RomBrowserLayout romBrowserLayout;
     if (tryParseRomBrowserLayout(json[KEY_ROM_BROWSER_LAYOUT].as<const char*>(),
@@ -217,6 +292,8 @@ static void readJson(AppSettings* appSettings, const JsonDocument& json)
 
     parsePathArray(json[KEY_FAVORITES].as<JsonArrayConst>(), appSettings->favorites, AppSettings::MAX_FAVORITES);
     parsePathArray(json[KEY_RECENT_FILES].as<JsonArrayConst>(), appSettings->recentFiles, AppSettings::MAX_RECENT);
+    parsePathArray(json[KEY_HIDDEN_PATHS].as<JsonArrayConst>(), appSettings->hiddenPaths, AppSettings::MAX_HIDDEN);
+    parseGameMeta(json[KEY_GAME_META].as<JsonArrayConst>(), appSettings->gameMeta);
     tryParseFileAssociations(json[KEY_FILE_ASSOCIATIONS], appSettings);
 }
 

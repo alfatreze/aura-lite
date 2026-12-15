@@ -1,5 +1,6 @@
 #include "common.h"
 #include <nds/system.h>
+#include <nds/bios.h>
 #include <libtwl/sound/sound.h>
 #include <libtwl/sound/soundChannel.h>
 #include <libtwl/sound/soundCapture.h>
@@ -27,6 +28,7 @@
 #include "ipcServices/DldiIpcService.h"
 #include "ipcServices/SoundIpcService.h"
 #include "ipcServices/RtcIpcService.h"
+#include "ipcServices/SystemIpcService.h"
 #include "ExitMode.h"
 #include "Arm7State.h"
 #include "mmc/tmio.h"
@@ -40,6 +42,7 @@ static DsiSdIpcService sDsiSdIpcService;
 static DldiIpcService sDldiIpcService;
 static SoundIpcService sSoundIpcService;
 static RtcIpcService sRtcIpcService;
+static SystemIpcService sSystemIpcService;
 
 ILogger* gLogger = &sThreadSafeLogger;
 
@@ -141,6 +144,7 @@ static void initializeArm7()
     snd_setMasterEnable(true);
     sSoundIpcService.Start();
     sRtcIpcService.Start();
+    sSystemIpcService.Start();
 
     initializeVCountIrq();
 
@@ -160,6 +164,11 @@ static void updateArm7IdleState()
     if (pload_shouldStart())
     {
         sExitMode = ExitMode::PicoLoader;
+        sState = Arm7State::ExitRequested;
+    }
+    else if (sSystemIpcService.ShouldBootSlot2Gba())
+    {
+        sExitMode = ExitMode::Slot2Gba;
         sState = Arm7State::ExitRequested;
     }
     else
@@ -191,6 +200,21 @@ static bool performExit(ExitMode exitMode)
         case ExitMode::PicoLoader:
         {
             pload_start();
+            break;
+        }
+        case ExitMode::Slot2Gba:
+        {
+            if (PersonalData->gbaScreen)
+            {
+                pmic_setBottomBacklightEnable(true);
+                pmic_setTopBacklightEnable(false);
+            }
+            else
+            {
+                pmic_setTopBacklightEnable(true);
+                pmic_setBottomBacklightEnable(false);
+            }
+            swiSwitchToGBAMode();
             break;
         }
     }

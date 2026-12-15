@@ -19,6 +19,9 @@ public:
 
     static void OnSwipeLeft(int itemIndex, void* arg);
 
+    void JumpByLetter(int direction, FocusManager& focusManager);
+    void SelectRandomGame(FocusManager& focusManager);
+
     Rectangle GetBounds() const override
     {
         return Rectangle(0, 0, 256, 192);

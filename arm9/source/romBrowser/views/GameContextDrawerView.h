@@ -36,17 +36,23 @@ public:
 
         Rectangle GetBounds() const override
         {
-            return Rectangle(_position, 152, 24);
+            return Rectangle(_position, 152, 18);
         }
 
         void SetText(const char* text) { _label->SetText(text); }
         void SetText(const char16_t* text) { _label->SetText(text); }
         void SetIconVramOffset(u32 vramOffset) { _iconVramOffset = vramOffset; }
         void SetSelectorVramOffset(u32 vramOffset) { _selectorVramOffset = vramOffset; }
+        void SetAccentText(bool accent) { _accentText = accent; }
         void SetAction(action_t action, void* arg)
         {
             _action = action;
             _actionArg = arg;
+        }
+        void SetAltAction(action_t action, void* arg)
+        {
+            _altAction = action;
+            _altActionArg = arg;
         }
 
     private:
@@ -56,7 +62,10 @@ public:
         u32 _iconVramOffset = 0xFFFFFFFF;
         action_t _action = nullptr;
         void* _actionArg = nullptr;
+        action_t _altAction = nullptr;
+        void* _altActionArg = nullptr;
         bool _penDown = false;
+        bool _accentText = false;
 
         ActionRowView(const MaterialColorScheme* materialColorScheme, const IFontRepository* fontRepository);
     };
@@ -87,6 +96,8 @@ public:
     void RequestClose() override { Close(); }
 
 private:
+    static constexpr int MAX_ACTIONS = 7;
+
     FileInfo _fileInfo;
     IRomBrowserController* _romBrowserController;
     const IThemeFileIconFactory* _themeFileIconFactory;
@@ -95,20 +106,28 @@ private:
     SharedPtr<Label2DView> _titleLabel;
     SharedPtr<Label2DView> _metaLabel;
     SharedPtr<Label2DView> _fileNameLabel;
-    std::array<SharedPtr<ActionRowView>, 4> _actionRows;
+    std::array<SharedPtr<ActionRowView>, MAX_ACTIONS> _actionRows;
     int _actionCount = 0;
+    int _saveSlotRowIdx = -1;
+    int _backupRowIdx = -1;
+    int _cheatsRowIdx = -1;
     int _favoriteRowIdx = -1;
+    int _deleteRowIdx = -1;
+    bool _deleteArmed = false;
     u32 _heartOutlineVramOffset = 0;
     u32 _heartFilledVramOffset = 0;
     bool _oobPenDown = false;
 
-    GameContextDrawerView(const FileInfo& fileInfo,
+    GameContextDrawerView(
+        const FileInfo& fileInfo,
         IRomBrowserController* romBrowserController,
         const IThemeFileIconFactory* themeFileIconFactory,
         const MaterialColorScheme* materialColorScheme,
         const IFontRepository* fontRepository);
 
-    void Close();
+    void UpdateSaveSlotRow();
+    void UpdateCheatsRow();
     void UpdateFavoriteRowState();
+    void Close();
     static u32 LoadTiles(IVramManager& vramManager, const unsigned int* tiles, u32 tilesLen);
 };

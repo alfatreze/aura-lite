@@ -1,5 +1,7 @@
 #include "common.h"
 #include "../FileInfoManager.h"
+#include "../IRomBrowserController.h"
+#include "core/StringUtil.h"
 #include "core/task/TaskQueue.h"
 #include "../views/BannerListItemView.h"
 #include "../Theme/IRomBrowserViewFactory.h"
@@ -41,7 +43,17 @@ TaskResult<void> BannerListFileRecyclerAdapter::BindView(SharedPtr<View> view, i
             fileNameAsTitle = false;
         }
     }
-    listItemView->SetFileName(fileInfo.GetFileName(), fileNameAsTitle);
+    if (fileNameAsTitle && _romBrowserController->GetAppSettings().cleanFilenames &&
+        fileInfo.GetFileType()->GetClassification() != FileTypeClassification::Folder)
+    {
+        char cleanName[128];
+        StringUtil::CleanRomDisplayName(cleanName, fileInfo.GetFileName(), sizeof(cleanName));
+        listItemView->SetFileName(cleanName, true);
+    }
+    else
+    {
+        listItemView->SetFileName(fileInfo.GetFileName(), fileNameAsTitle);
+    }
     auto icon = internalFileInfo ? internalFileInfo->CreateGameIcon() : nullptr;
     if (!icon)
     {

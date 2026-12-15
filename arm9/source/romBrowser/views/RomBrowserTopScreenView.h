@@ -38,21 +38,32 @@ private:
     std::unique_ptr<FileIcon> _selectedFileIcon;
     SharedPtr<FileCover> _selectedFileCover;
     int _lastSelectedItem = -1;
-    int _lastHudItem = -2;
-    u32 _lastHudCount = 0xFFFFFFFF;
-    u32 _hudClockCounter = 0;
-    rtc_datetime_t _lastDateTime { };
-    bool _iconGraphicsUploaded = false;
-    bool _coverGraphicsUploaded = false;
+    bool _coverGraphicsUploaded = true;
+    bool _iconGraphicsUploaded = true;
     bool _showCover;
     Point _coverPosition;
+    rtc_datetime_t _lastDateTime { };
+    u8 _lastBatteryRaw = 0xFF;
+    u16 _hudClockCounter = 0;
+    u16 _hudBattCounter = 0;
+    int _lastHudItem = -2;
+    u32 _lastHudCount = 0xFFFFFFFF;
+    u8 _calDayRendered = 0;
+    u8 _calMonthRendered = 0;
+    u8 _calYearRendered = 0;
+    bool _calendarUploaded = false;
+    bool _calendarReady = false;
+    std::unique_ptr<u8[]> _pendingCalendarBitmap;
+    u16 _pendingCalendarPalette[256] alignas(32) { };
 
-    RomBrowserTopScreenView(SharedPtr<RomBrowserViewModel> viewModel,
+    RomBrowserTopScreenView(
+        SharedPtr<RomBrowserViewModel> viewModel,
         const RomBrowserDisplayMode* displayMode,
         const IThemeFileIconFactory* themeFileIconFactory,
         const IRomBrowserViewFactory* romBrowserViewFactory,
         const MaterialColorScheme* materialColorScheme,
         const IFontRepository* fontRepository);
 
-    void UpdateHudLabels(bool forceClockRead);
+    void UpdateHudLabels(bool forceRead);
+    void PrepareCalendarBuffer();
 };

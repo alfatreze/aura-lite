@@ -10,6 +10,7 @@
 
 class IRomBrowserViewFactory;
 class VBlankTextureLoader;
+class IBgmService;
 
 class RomBrowserBottomScreenView : public View
 {
@@ -30,6 +31,7 @@ public:
 
     void Focus(FocusManager& focusManager)
     {
+        _lastFocusManager = &focusManager;
         if (!_romBrowserView || !_romBrowserView->Focus(focusManager))
         {
             _romBrowserAppBarView->Focus(focusManager);
@@ -48,6 +50,9 @@ public:
         return focusManager.IsFocusInside(_romBrowserAppBarView.GetPointer());
     }
 
+    void SetBgmService(IBgmService* bgmService) { _bgmService = bgmService; }
+    void SetFocusManager(FocusManager* focusManager) { _lastFocusManager = focusManager; }
+
 private:
     RomBrowserBottomScreenViewModel* _viewModel;
     const IRomBrowserViewFactory* _romBrowserViewFactory;
@@ -57,6 +62,8 @@ private:
     SharedPtr<RomBrowserAppBarView> _romBrowserAppBarView;
     SharedPtr<RomBrowserView> _romBrowserView;
     VBlankTextureLoader* _vblankTextureLoader;
+    IBgmService* _bgmService = nullptr;
+    FocusManager* _lastFocusManager = nullptr;
 
     RomBrowserBottomScreenView(
         RomBrowserBottomScreenViewModel* viewModel,

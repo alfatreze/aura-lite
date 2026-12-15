@@ -1,0 +1,6 @@
+#pragma once
+
+#define SYS_IPC_CMD_GET_BATTERY     1
+#define SYS_IPC_CMD_GET_BACKLIGHT   2
+#define SYS_IPC_CMD_CYCLE_BACKLIGHT 3
+#define SYS_IPC_CMD_BOOT_SLOT2_GBA  4

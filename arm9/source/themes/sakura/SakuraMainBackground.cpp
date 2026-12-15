@@ -31,9 +31,29 @@ SakuraMainBackground::SakuraMainBackground(const MaterialColorScheme* materialCo
     : _materialColorScheme(materialColorScheme)
     , _petals()
 {
-    for (int i = 0; i < PETAL_COUNT; ++i)
+    for (int i = 0; i < MAX_PETALS; ++i)
     {
         SpawnPetal(_petals[i], true);
+    }
+}
+
+void SakuraMainBackground::SetPetalDensity(u8 density)
+{
+    switch (density)
+    {
+        case 0:
+            _activePetalCount = 0;
+            break;
+        case 1:
+            _activePetalCount = 6;
+            break;
+        case 3:
+            _activePetalCount = MAX_PETALS;
+            break;
+        case 2:
+        default:
+            _activePetalCount = 12;
+            break;
     }
 }
 
@@ -46,7 +66,6 @@ void SakuraMainBackground::SpawnPetal(Petal& petal, bool initialSpread)
 
     petal.x = fix32<12>(spawnX);
     petal.y = fix32<12>(spawnY);
-    // Gentle diagonal breeze downward and slightly left/right
     const s32 driftRaw = static_cast<s32>(gRandomGenerator->NextU32(768)) - 256;
     petal.vx = fix32<12>::FromRawValue(driftRaw);
     petal.vy = fix32<12>::FromRawValue(static_cast<s32>(gRandomGenerator->NextU32(1024, 2432)));
@@ -62,8 +81,9 @@ void SakuraMainBackground::SpawnPetal(Petal& petal, bool initialSpread)
 
 void SakuraMainBackground::Update()
 {
-    for (auto& petal : _petals)
+    for (int i = 0; i < _activePetalCount; ++i)
     {
+        auto& petal = _petals[i];
         const s32 swayRaw = gSinTable.Sin(petal.swayPhase).GetRawValue() >> 5;
         petal.x = petal.x + petal.vx + fix32<12>::FromRawValue(swayRaw);
         petal.y = petal.y + petal.vy;
@@ -107,6 +127,12 @@ void SakuraMainBackground::Draw(GraphicsContext& graphicsContext)
     EmitScreenVtx16(256, 0, 500);
     Gx::End();
 
+    if (_activePetalCount <= 0)
+    {
+        Gx::Color(31, 31, 31);
+        return;
+    }
+
     // 2. Drifting translucent sakura petals (Z = 480)
     const Rgb<8, 8, 8> primaryPetal8 = RgbMixer::Lerp(
         _materialColorScheme->primary,
@@ -119,8 +145,9 @@ void SakuraMainBackground::Draw(GraphicsContext& graphicsContext)
     const Rgb<5, 5, 5> primaryPetalColor(primaryPetal8);
     const Rgb<5, 5, 5> altPetalColor(altPetal8);
 
-    for (const auto& petal : _petals)
+    for (int i = 0; i < _activePetalCount; ++i)
     {
+        const auto& petal = _petals[i];
         const auto& sc = gSinTable.SinCos(petal.angle);
         const s32 cosVal = sc.cos.GetRawValue();
         const s32 sinVal = sc.sin.GetRawValue();
@@ -128,7 +155,6 @@ void SakuraMainBackground::Draw(GraphicsContext& graphicsContext)
         const s32 len = petal.size;
         const s32 wid = (petal.size * 3) / 5 + 1;
 
-        // Convert length/width axes from fix16<14> to fix32<12> raw units (>> 2)
         const s32 ax = (len * cosVal) >> 2;
         const s32 ay = (len * sinVal) >> 2;
         const s32 bx = -(wid * sinVal) >> 2;
@@ -155,7 +181,6 @@ void SakuraMainBackground::LoadResources(const ITheme& theme, const VramContext&
 {
     (void)theme;
     (void)vramContext;
-    // Keep slot 1 texel 0 clear for Material UI helpers reusing untextured-pltt16 quads
     mem_setVramAMapping(MEM_VRAM_AB_LCDC);
     *(vu32*)0x06800000 = 0;
     mem_setVramAMapping(MEM_VRAM_AB_TEX_SLOT_1);

@@ -5,6 +5,13 @@
 
 Theme::Theme(const TCHAR* folderName, const Rgb<8, 8, 8>& primaryColor, bool darkMode)
     : _folderName(folderName)
+    , _defaultPrimaryColor(primaryColor)
+    , _defaultDarkMode(darkMode)
+{
+    MaterialColorSchemeFactory::FromPrimaryColor(primaryColor, darkMode, _materialColorScheme);
+}
+
+void Theme::UpdateColorScheme(const Rgb<8, 8, 8>& primaryColor, bool darkMode)
 {
     MaterialColorSchemeFactory::FromPrimaryColor(primaryColor, darkMode, _materialColorScheme);
 }

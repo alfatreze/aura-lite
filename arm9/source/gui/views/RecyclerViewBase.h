@@ -12,8 +12,11 @@ public:
     virtual void SetAdapter(SharedPtr<const RecyclerAdapter> adapter, int initialSelectedIndex = 0) = 0;
     virtual void Focus(FocusManager& focusManager) = 0;
     virtual int GetSelectedItem() const = 0;
+    virtual void SelectItem(int itemIdx, FocusManager& focusManager) { }
     virtual void SetSwipeLeftCallback(void (*callback)(int itemIndex, void* arg), void* arg) { }
+    void SetShoulderPagingEnabled(bool enabled) { _shoulderPagingEnabled = enabled; }
 
 protected:
     SharedPtr<const RecyclerAdapter> _adapter;
+    bool _shoulderPagingEnabled = true;
 };

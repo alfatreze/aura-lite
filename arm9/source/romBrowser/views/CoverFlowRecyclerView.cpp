@@ -6,6 +6,7 @@
 #include "gui/GraphicsContext.h"
 #include "gui/materialDesign.h"
 #include "gui/input/InputProvider.h"
+#include "bgm/UiSoundService.h"
 #include "core/math/SinTable.h"
 #include "romBrowser/FileType/FileCover.h"
 #include "CoverFlowRecyclerView.h"
@@ -113,7 +114,7 @@ void CoverFlowRecyclerView::Draw(GraphicsContext& graphicsContext)
 
 bool CoverFlowRecyclerView::HandleInput(const InputProvider& inputProvider, FocusManager& focusManager)
 {
-    if (_itemCount != 0 && inputProvider.Triggered(InputKey::L | InputKey::R))
+    if (_shoulderPagingEnabled && _itemCount != 0 && inputProvider.Triggered(InputKey::L | InputKey::R))
     {
         int direction = inputProvider.Triggered(InputKey::L) ? -1 : 1;
         int selected = std::clamp(_selectedItem->itemIdx + 10 * direction, 0, (int)_itemCount - 1);
@@ -241,11 +242,17 @@ void CoverFlowRecyclerView::HandlePenUp(const Point& lastTouchPoint, FocusManage
 
 void CoverFlowRecyclerView::SetSelectedItem(int itemIdx, bool initial)
 {
+    int prevIdx = _selectedItem ? _selectedItem->itemIdx : -1;
     CoverFlowRecyclerViewBase::SetSelectedItem(itemIdx, initial);
 
     if (itemIdx < 0 || itemIdx >= (int)_itemCount)
     {
         return;
+    }
+
+    if (!initial && prevIdx != itemIdx)
+    {
+        gUiSoundService.Play(UiSound::ScrollTick);
     }
 
     if (initial)

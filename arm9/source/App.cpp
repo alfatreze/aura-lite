@@ -23,8 +23,10 @@
 #include "romBrowser/views/GameContextDrawerView.h"
 #include "romBrowser/views/cheats/CheatsBottomSheetView.h"
 #include "romBrowser/views/DisplaySettingsBottomSheetView.h"
+#include "romBrowser/views/SearchKeyboardDialogView.h"
 #include "bgm/AudioStreamPlayer.h"
 #include "bgm/BgmService.h"
+#include "bgm/UiSoundService.h"
 #include "themes/ThemeInfoFactory.h"
 #include "themes/ThemeFactory.h"
 #include "gui/Gx.h"
@@ -87,6 +89,58 @@ void App::DisplaySplashScreen() const
     REG_MASTER_BRIGHT_SUB = 0;
 }
 
+void App::ApplySakuraThemeCustomization(bool liveUpdate)
+{
+    static constexpr Rgb<8, 8, 8> ACCENT_COLORS[6] =
+    {
+        Rgb<8, 8, 8>(255, 141, 184), // 0: fallback (unused; uses theme default)
+        Rgb<8, 8, 8>(255, 141, 184), // 1: Sakura Pink
+        Rgb<8, 8, 8>(140, 158, 255), // 2: Midnight Indigo
+        Rgb<8, 8, 8>(134, 214, 158), // 3: Matcha Green
+        Rgb<8, 8, 8>(255, 184, 108), // 4: Sunset Amber
+        Rgb<8, 8, 8>(110, 180, 255)  // 5: Classic DS Cobalt
+    };
+
+    const auto& s = _appSettingsService.GetAppSettings();
+    gUiSoundService.SetEnabled(s.uiSoundsEnabled);
+
+    Rgb<8, 8, 8> primary = (s.accentPreset > 0 && s.accentPreset < 6)
+        ? ACCENT_COLORS[s.accentPreset]
+        : _theme->GetDefaultPrimaryColor();
+    bool darkMode = (s.darkModeOverride == 1)
+        ? true
+        : ((s.darkModeOverride == 2) ? false : _theme->GetDefaultDarkMode());
+
+    _theme->UpdateColorScheme(primary, darkMode);
+
+    if (_bottomBackground)
+    {
+        _bottomBackground->SetPetalDensity(s.petalDensity);
+    }
+
+    if (liveUpdate)
+    {
+        if (_topBackground)
+            _topBackground->LoadResources(*_theme, _subVramContext);
+        UpdateMainBgPalettes();
+        _changeDisplayMode = true;
+    }
+}
+
+void App::UpdateMainBgPalettes() const
+{
+    const auto& materialColorScheme = _theme->GetMaterialColorScheme();
+    auto scrimBlendColor = Rgb<8, 8, 8>(
+        materialColorScheme.inverseOnSurface.r + (materialColorScheme.scrim.r - materialColorScheme.inverseOnSurface.r) * 5 / 16,
+        materialColorScheme.inverseOnSurface.g + (materialColorScheme.scrim.g - materialColorScheme.inverseOnSurface.g) * 5 / 16,
+        materialColorScheme.inverseOnSurface.b + (materialColorScheme.scrim.b - materialColorScheme.inverseOnSurface.b) * 5 / 16);
+
+    RgbMixer::MakeGradientPalette((u16*)GFX_PLTT_BG_MAIN, scrimBlendColor, materialColorScheme.GetColor(md::sys::color::surfaceContainerLow));
+
+    GFX_PLTT_BG_MAIN[0] = ColorConverter::ToGBGR565(materialColorScheme.inverseOnSurface);
+    GFX_PLTT_BG_MAIN[31] = ColorConverter::ToGBGR565(materialColorScheme.scrim);
+}
+
 void App::LoadTheme()
 {
     ThemeInfoFactory themeInfoFactory;
@@ -100,8 +154,9 @@ void App::LoadTheme()
     themeInfo.reset();
     _theme->LoadRomBrowserResources(_mainVramContext, _subVramContext);
     _topBackground = _theme->CreateRomBrowserTopBackground();
-    _topBackground->LoadResources(*_theme, _subVramContext);
     _bottomBackground = _theme->CreateRomBrowserBottomBackground();
+    ApplySakuraThemeCustomization(false);
+    _topBackground->LoadResources(*_theme, _subVramContext);
     _bottomBackground->LoadResources(*_theme, _mainVramContext);
 }
 
@@ -132,6 +187,8 @@ void App::Run()
 
     StoreVramState(_vramStateBeforeMakeBottomScreenView);
 
+    _displaySettingsBottomSheetViewModel.SetBgmService(&_bgmService);
+
     _romBrowserBottomScreenView = RomBrowserBottomScreenView::CreateShared(
         &_romBrowserBottomScreenViewModel,
         RomBrowserDisplayModeFactory().GetRomBrowserDisplayMode(
@@ -139,21 +196,13 @@ void App::Run()
         _theme->GetThemeFileIconFactory(),
         _theme->GetRomBrowserViewFactory(),
         &_vblankTextureLoader);
+    _romBrowserBottomScreenView->SetBgmService(&_bgmService);
+    _romBrowserBottomScreenView->SetFocusManager(&_focusManager);
     _romBrowserBottomScreenView->InitVram(_mainVramContext);
 
     StoreVramState(_vramStateAfterMakeBottomScreenView);
 
-    const auto& materialColorScheme = _theme->GetMaterialColorScheme();
-
-    auto scrimBlendColor = Rgb<8, 8, 8>(
-        materialColorScheme.inverseOnSurface.r + (materialColorScheme.scrim.r - materialColorScheme.inverseOnSurface.r) * 5 / 16,
-        materialColorScheme.inverseOnSurface.g + (materialColorScheme.scrim.g - materialColorScheme.inverseOnSurface.g) * 5 / 16,
-        materialColorScheme.inverseOnSurface.b + (materialColorScheme.scrim.b - materialColorScheme.inverseOnSurface.b) * 5 / 16);
-
-    RgbMixer::MakeGradientPalette((u16*)GFX_PLTT_BG_MAIN, scrimBlendColor, materialColorScheme.GetColor(md::sys::color::surfaceContainerLow));
-
-    GFX_PLTT_BG_MAIN[0] = ColorConverter::ToGBGR565(materialColorScheme.inverseOnSurface);
-    GFX_PLTT_BG_MAIN[31] = ColorConverter::ToGBGR565(materialColorScheme.scrim);
+    UpdateMainBgPalettes();
     REG_DISPCNT = 0x211F1B;
     REG_BG0HOFS = 0;
     REG_BG0VOFS = 0;
@@ -285,6 +334,16 @@ void App::HandleTrigger(RomBrowserStateTrigger trigger, RomBrowserState newState
             HandleHideCheatsTrigger();
             break;
         }
+        case RomBrowserStateTrigger::ShowSearch:
+        {
+            HandleShowSearchTrigger();
+            break;
+        }
+        case RomBrowserStateTrigger::HideSearch:
+        {
+            HandleHideSearchTrigger();
+            break;
+        }
         case RomBrowserStateTrigger::ShowDisplaySettings:
         {
             HandleShowDisplaySettingsTrigger();
@@ -348,6 +407,22 @@ void App::HandleHideCheatsTrigger()
         _romBrowserBottomScreenView->Focus(_focusManager);
 }
 
+void App::HandleShowSearchTrigger()
+{
+    auto searchDialog = SearchKeyboardDialogView::CreateShared(
+        &_romBrowserController,
+        &_theme->GetMaterialColorScheme(),
+        _theme->GetFontRepository());
+    _dialogPresenter.ShowDialog(std::move(searchDialog));
+}
+
+void App::HandleHideSearchTrigger()
+{
+    _dialogPresenter.CloseDialog();
+    if (!_dialogPresenter.GetOldFocus())
+        _romBrowserBottomScreenView->Focus(_focusManager);
+}
+
 void App::HandleShowDisplaySettingsTrigger()
 {
     auto displaySettingsDialog = DisplaySettingsBottomSheetView::CreateShared(
@@ -400,6 +475,8 @@ void App::HandleChangeDisplayModeTrigger(RomBrowserState newState)
         _theme->GetThemeFileIconFactory(),
         _theme->GetRomBrowserViewFactory(),
         &_vblankTextureLoader);
+    _romBrowserBottomScreenView->SetBgmService(&_bgmService);
+    _romBrowserBottomScreenView->SetFocusManager(&_focusManager);
     _romBrowserBottomScreenView->InitVram(_mainVramContext);
     StoreVramState(_vramStateAfterMakeBottomScreenView);
     _romBrowserTopScreenView = RomBrowserTopScreenView::CreateShared(
@@ -419,6 +496,10 @@ void App::Update()
 {
     const auto& stateMachine = _romBrowserController.GetStateMachine();
     _romBrowserController.Update();
+    if (_romBrowserController.ConsumeThemeUpdatePending())
+    {
+        ApplySakuraThemeCustomization(true);
+    }
     auto curState = stateMachine.GetCurrentState();
     if (_changeDisplayMode)
     {

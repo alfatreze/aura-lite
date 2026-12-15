@@ -5,6 +5,8 @@
 class RomBrowserAppBarViewModel
 {
 public:
+    typedef void (*action_t)(void* arg);
+
     explicit RomBrowserAppBarViewModel(IRomBrowserController* romBrowserController)
         : _romBrowserController(romBrowserController) { }
 
@@ -18,6 +20,17 @@ public:
         _romBrowserController->ShowDisplaySettings();
     }
 
+    void ShowSearch()
+    {
+        _romBrowserController->ShowSearch();
+    }
+
+    bool HasActiveSearch() const
+    {
+        const char* q = _romBrowserController->GetSearchQuery();
+        return q && q[0] != 0;
+    }
+
     void ToggleFavoritesView()
     {
         _romBrowserController->ToggleFavoritesView();
@@ -26,6 +39,18 @@ public:
     void ToggleRecentView()
     {
         _romBrowserController->ToggleRecentView();
+    }
+
+    void SetRandomGameCallback(action_t callback, void* arg)
+    {
+        _randomCallback = callback;
+        _randomArg = arg;
+    }
+
+    void TriggerRandomGame()
+    {
+        if (_randomCallback)
+            _randomCallback(_randomArg);
     }
 
     RomBrowserViewMode GetViewMode() const
@@ -40,4 +65,6 @@ public:
 
 private:
     IRomBrowserController* _romBrowserController;
+    action_t _randomCallback = nullptr;
+    void* _randomArg = nullptr;
 };

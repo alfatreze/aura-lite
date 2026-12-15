@@ -28,6 +28,8 @@ public:
     void HideCheats() override;
     void ShowDisplaySettings() override;
     void HideDisplaySettings() override;
+    void ShowSearch() override;
+    void HideSearch() override;
     void GotoSettingsScreen() override;
     void CycleLayout() override;
     void ToggleFavoritesView() override;
@@ -36,6 +38,28 @@ public:
     bool IsFavorite(const FileInfo& fileInfo) const override;
     RomBrowserViewMode GetViewMode() const override { return _viewMode; }
     const char* GetCurrentFolderPath() const override { return _currentFolderPath; }
+    void GetFullPathForFile(const FileInfo& fileInfo, char* outPath, u32 maxLen) const override;
+
+    u8 GetGameSaveSlot(const FileInfo& fileInfo) const override;
+    u8 CycleGameSaveSlot(const FileInfo& fileInfo) override;
+    bool BackupGameSave(const FileInfo& fileInfo, char* outStatus, u32 maxLen) override;
+    bool GetGameCheatsEnabled(const FileInfo& fileInfo) const override;
+    bool ToggleGameCheats(const FileInfo& fileInfo) override;
+    void HideFile(const FileInfo& fileInfo) override;
+    bool DeleteFile(const FileInfo& fileInfo) override;
+    void SetSearchQuery(const char* query) override;
+    const char* GetSearchQuery() const override { return _searchQuery; }
+
+    const AppSettings& GetAppSettings() const override { return _appSettingsService->GetAppSettings(); }
+    AppSettings& GetMutableAppSettings() override { return _appSettingsService->GetAppSettings(); }
+    void SaveSettingsAsync() override;
+    void NotifyThemeSettingsChanged() override { _themeUpdatePending = true; }
+    bool ConsumeThemeUpdatePending()
+    {
+        bool pending = _themeUpdatePending;
+        _themeUpdatePending = false;
+        return pending;
+    }
 
     bool TryQuickBootLastGame();
 
@@ -76,11 +100,13 @@ private:
     TCHAR* _navigateFileName;
     TCHAR _currentFolderPath[256] = "/";
     TCHAR _lastFilesystemDir[256] = "/";
+    char _searchQuery[40] = "";
     RomBrowserViewMode _viewMode = RomBrowserViewMode::Filesystem;
     RomBrowserViewMode _pendingViewMode = RomBrowserViewMode::Filesystem;
     FileInfo _triggerFileInfo;
     QueueTask<void> _navigateTask;
     bool _saveSettingsPending = false;
+    bool _themeUpdatePending = false;
     std::unique_ptr<CoverRepository> _coverRepository;
     std::unique_ptr<IconRepository> _iconRepository;
     std::unique_ptr<BannerRepository> _bannerRepository;
@@ -93,8 +119,8 @@ private:
     void HandleLaunchTrigger();
     void HandleChangeDisplayModeTrigger();
     void HandleGotoSettingsScreenTrigger();
-    void GetFullPathForFile(const FileInfo& fileInfo, char* outPath, u32 maxLen) const;
     void RecordRecentFile(const char* fullPath);
+    void RemovePathFromList(std::vector<String<char, 256>>& list, const char* fullPath);
     void UpdateLastUsedFilepath();
     void SetPicoLoaderParams() const;
     void LoadCheats() const;

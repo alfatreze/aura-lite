@@ -12,6 +12,7 @@
 #include "carouselMask.h"
 #include "animation/Interpolator.h"
 #include "gui/input/InputProvider.h"
+#include "bgm/UiSoundService.h"
 #include "CarouselRecyclerView.h"
 
 #define COVER_SPACING           4
@@ -185,7 +186,7 @@ void CarouselRecyclerView::RenderRoundedCorners(GraphicsContext& graphicsContext
 
 bool CarouselRecyclerView::HandleInput(const InputProvider& inputProvider, FocusManager& focusManager)
 {
-    if (_itemCount != 0 && inputProvider.Triggered(InputKey::L | InputKey::R))
+    if (_shoulderPagingEnabled && _itemCount != 0 && inputProvider.Triggered(InputKey::L | InputKey::R))
     {
         int direction = inputProvider.Triggered(InputKey::L) ? -1 : 1;
         int selected = std::clamp(_selectedItem->itemIdx + 10 * direction, 0, (int)_itemCount - 1);
@@ -331,11 +332,17 @@ void CarouselRecyclerView::HandlePenUp(const Point& lastTouchPoint, FocusManager
 
 void CarouselRecyclerView::SetSelectedItem(int itemIdx, bool initial)
 {
+    int prevIdx = _selectedItem ? _selectedItem->itemIdx : -1;
     CoverFlowRecyclerViewBase::SetSelectedItem(itemIdx, initial);
 
     if (itemIdx < 0 || itemIdx >= (int)_itemCount)
     {
         return;
+    }
+
+    if (!initial && prevIdx != itemIdx)
+    {
+        gUiSoundService.Play(UiSound::ScrollTick);
     }
 
     if (initial)

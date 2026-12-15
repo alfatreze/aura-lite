@@ -6,10 +6,7 @@
 #include "settingsIcon.h"
 #include "heartIcon.h"
 #include "recentIcon.h"
-#include "hGridIcon.h"
-#include "vGridIcon.h"
-#include "bannerListIcon.h"
-#include "coverflowIcon.h"
+#include "gamesIcon.h"
 #include "listIcon.h"
 #include "gui/IVramManager.h"
 #include "../DisplayMode/RomBrowserDisplayMode.h"
@@ -20,23 +17,37 @@ RomBrowserAppBarView::RomBrowserAppBarView(
     const IRomBrowserViewFactory* romBrowserViewFactory)
     : _viewModel(viewModel)
 {
-    _appBarView = displayMode.CreateAppBarView(romBrowserViewFactory, 2, 2);
+    _appBarView = displayMode.CreateAppBarView(romBrowserViewFactory, 3, 3);
     AddChildTail(_appBarView.GetPointer());
 
     _appBarView->SetButtonAction(APP_BAR_BUTTON_BACK, [] (IconButtonView* sender, void* arg)
     {
+        (void)sender;
         ((RomBrowserAppBarViewModel*)arg)->NavigateUp();
     }, _viewModel);
     _appBarView->SetButtonAction(APP_BAR_BUTTON_FAVORITE, [] (IconButtonView* sender, void* arg)
     {
+        (void)sender;
         ((RomBrowserAppBarViewModel*)arg)->ToggleFavoritesView();
     }, _viewModel);
     _appBarView->SetButtonAction(APP_BAR_BUTTON_RECENT, [] (IconButtonView* sender, void* arg)
     {
+        (void)sender;
         ((RomBrowserAppBarViewModel*)arg)->ToggleRecentView();
+    }, _viewModel);
+    _appBarView->SetButtonAction(APP_BAR_BUTTON_SEARCH, [] (IconButtonView* sender, void* arg)
+    {
+        (void)sender;
+        ((RomBrowserAppBarViewModel*)arg)->ShowSearch();
+    }, _viewModel);
+    _appBarView->SetButtonAction(APP_BAR_BUTTON_RANDOM, [] (IconButtonView* sender, void* arg)
+    {
+        (void)sender;
+        ((RomBrowserAppBarViewModel*)arg)->TriggerRandomGame();
     }, _viewModel);
     _appBarView->SetButtonAction(APP_BAR_BUTTON_DISPLAY_SETTINGS, [] (IconButtonView* sender, void* arg)
     {
+        (void)sender;
         ((RomBrowserAppBarViewModel*)arg)->ShowDisplaySettings();
     }, _viewModel);
 }
@@ -48,21 +59,19 @@ void RomBrowserAppBarView::InitVram(const VramContext& vramContext)
     const auto objVramManager = vramContext.GetObjVramManager();
     if (objVramManager)
     {
-        u32 backIconVramOffset = objVramManager->Alloc(backIconTilesLen);
-        dma_ntrCopy32(3, backIconTiles, objVramManager->GetVramAddress(backIconVramOffset), backIconTilesLen);
-        _appBarView->SetButtonIcon(APP_BAR_BUTTON_BACK, backIconVramOffset);
+        auto load = [&objVramManager] (const unsigned int* tiles, u32 len) -> u32
+        {
+            u32 off = objVramManager->Alloc(len);
+            dma_ntrCopy32(3, tiles, objVramManager->GetVramAddress(off), len);
+            return off;
+        };
 
-        u32 heartIconVramOffset = objVramManager->Alloc(heartIconTilesLen);
-        dma_ntrCopy32(3, heartIconTiles, objVramManager->GetVramAddress(heartIconVramOffset), heartIconTilesLen);
-        _appBarView->SetButtonIcon(APP_BAR_BUTTON_FAVORITE, heartIconVramOffset);
-
-        u32 recentIconVramOffset = objVramManager->Alloc(recentIconTilesLen);
-        dma_ntrCopy32(3, recentIconTiles, objVramManager->GetVramAddress(recentIconVramOffset), recentIconTilesLen);
-        _appBarView->SetButtonIcon(APP_BAR_BUTTON_RECENT, recentIconVramOffset);
-
-        u32 settingsIconVramOffset = objVramManager->Alloc(settingsIconTilesLen);
-        dma_ntrCopy32(3, settingsIconTiles, objVramManager->GetVramAddress(settingsIconVramOffset), settingsIconTilesLen);
-        _appBarView->SetButtonIcon(APP_BAR_BUTTON_DISPLAY_SETTINGS, settingsIconVramOffset);
+        _appBarView->SetButtonIcon(APP_BAR_BUTTON_BACK, load(backIconTiles, backIconTilesLen));
+        _appBarView->SetButtonIcon(APP_BAR_BUTTON_FAVORITE, load(heartIconTiles, heartIconTilesLen));
+        _appBarView->SetButtonIcon(APP_BAR_BUTTON_RECENT, load(recentIconTiles, recentIconTilesLen));
+        _appBarView->SetButtonIcon(APP_BAR_BUTTON_SEARCH, load(listIconTiles, listIconTilesLen));
+        _appBarView->SetButtonIcon(APP_BAR_BUTTON_RANDOM, load(gamesIconTiles, gamesIconTilesLen));
+        _appBarView->SetButtonIcon(APP_BAR_BUTTON_DISPLAY_SETTINGS, load(settingsIconTiles, settingsIconTilesLen));
     }
 }
 
@@ -75,6 +84,10 @@ void RomBrowserAppBarView::Update()
             : IconButtonView::State::ToggleUnselected);
     _appBarView->SetButtonState(APP_BAR_BUTTON_RECENT,
         viewMode == RomBrowserViewMode::Recent
+            ? IconButtonView::State::ToggleSelected
+            : IconButtonView::State::ToggleUnselected);
+    _appBarView->SetButtonState(APP_BAR_BUTTON_SEARCH,
+        _viewModel->HasActiveSearch()
             ? IconButtonView::State::ToggleSelected
             : IconButtonView::State::ToggleUnselected);
     ViewContainer::Update();

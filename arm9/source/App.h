@@ -107,6 +107,8 @@ private:
     void InitVramMapping() const;
     void DisplaySplashScreen() const;
     void LoadTheme();
+    void ApplySakuraThemeCustomization(bool liveUpdate);
+    void UpdateMainBgPalettes() const;
     void VCountIrq();
     void HandleInput();
     void HandleTrigger(RomBrowserStateTrigger trigger, RomBrowserState newState);
@@ -114,6 +116,8 @@ private:
     void HandleHideGameInfoTrigger();
     void HandleShowCheatsTrigger();
     void HandleHideCheatsTrigger();
+    void HandleShowSearchTrigger();
+    void HandleHideSearchTrigger();
     void HandleShowDisplaySettingsTrigger();
     void HandleHideDisplaySettingsTrigger();
     void HandleNavigateTrigger();

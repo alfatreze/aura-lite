@@ -1,8 +1,26 @@
 #include "common.h"
+#include <algorithm>
+#include <ctype.h>
 #include "IconGridItemView.h"
 #include "gui/GraphicsContext.h"
 #include "gui/input/InputProvider.h"
+#include "bgm/UiSoundService.h"
 #include "RomBrowserView.h"
+
+namespace
+{
+    char normalizeInitialChar(const char* name)
+    {
+        if (!name || name[0] == 0)
+            return '*';
+        unsigned char c = static_cast<unsigned char>(name[0]);
+        if (isalpha(c))
+            return static_cast<char>(toupper(c));
+        if (isdigit(c))
+            return '#';
+        return '*';
+    }
+}
 
 RomBrowserView::RomBrowserView(
     SharedPtr<RomBrowserViewModel> viewModel,
@@ -13,6 +31,7 @@ RomBrowserView::RomBrowserView(
     : _viewModel(std::move(viewModel)), _isVertical(displayMode.IsVertical())
 {
     _fileGridView = displayMode.CreateRecyclerView(romBrowserViewFactory);
+    _fileGridView->SetShoulderPagingEnabled(false);
     _fileGridView->SetSwipeLeftCallback(OnSwipeLeft, this);
     AddChildTail(_fileGridView.GetPointer());
     _fileRecyclerAdapter = displayMode.CreateRecyclerAdapter(
@@ -31,6 +50,124 @@ void RomBrowserView::OnSwipeLeft(int itemIndex, void* arg)
         self->_viewModel->SetSelectedItem(itemIndex);
         self->_viewModel->GetRomBrowserController()->ShowGameInfo(fileInfoManager.GetItem(itemIndex));
     }
+}
+
+void RomBrowserView::JumpByLetter(int direction, FocusManager& focusManager)
+{
+    if (!_viewModel.IsValid() || !_fileGridView.IsValid())
+        return;
+
+    const auto& fim = _viewModel->GetFileInfoManager();
+    int count = static_cast<int>(fim.GetItemCount());
+    if (count <= 1)
+        return;
+
+    int cur = std::clamp(_viewModel->GetSelectedItem(), 0, count - 1);
+    char curBucket = normalizeInitialChar(fim.GetItem(cur).GetFileName());
+    int target = -1;
+
+    for (int step = 1; step < count; ++step)
+    {
+        int idx = (cur + direction * step + count * 2) % count;
+        char b = normalizeInitialChar(fim.GetItem(idx).GetFileName());
+        if (b != curBucket)
+        {
+            target = idx;
+            // When stepping backwards, snap to the first entry in that letter group
+            if (direction < 0)
+            {
+                int prevIdx = (target - 1 + count) % count;
+                while (prevIdx != target && normalizeInitialChar(fim.GetItem(prevIdx).GetFileName()) == b)
+                {
+                    target = prevIdx;
+                    if (target == 0)
+                        break;
+                    prevIdx = (target - 1 + count) % count;
+                }
+            }
+            break;
+        }
+    }
+
+    if (target < 0)
+    {
+        target = std::clamp(cur + direction * 8, 0, count - 1);
+    }
+
+    _fileGridView->SelectItem(target, focusManager);
+    _viewModel->SetSelectedItem(_fileGridView->GetSelectedItem());
+    gUiSoundService.Play(UiSound::Confirm);
+}
+
+void RomBrowserView::SelectRandomGame(FocusManager& focusManager)
+{
+    if (!_viewModel.IsValid() || !_fileGridView.IsValid())
+        return;
+
+    const auto& fim = _viewModel->GetFileInfoManager();
+    int count = static_cast<int>(fim.GetItemCount());
+    if (count == 0)
+        return;
+
+    int cur = _viewModel->GetSelectedItem();
+    int firstNonFolder = -1;
+    int nonFolderCount = 0;
+    for (int i = 0; i < count; ++i)
+    {
+        if (fim.GetItem(i).GetFileType()->GetClassification() != FileTypeClassification::Folder)
+        {
+            if (firstNonFolder < 0)
+                firstNonFolder = i;
+            nonFolderCount++;
+        }
+    }
+
+    int target = 0;
+    if (nonFolderCount > 1)
+    {
+        u32 pick = gRandomGenerator->NextU32(static_cast<u32>(nonFolderCount));
+        u32 seen = 0;
+        for (int i = 0; i < count; ++i)
+        {
+            if (fim.GetItem(i).GetFileType()->GetClassification() != FileTypeClassification::Folder)
+            {
+                if (seen == pick)
+                {
+                    target = i;
+                    break;
+                }
+                seen++;
+            }
+        }
+        if (target == cur)
+        {
+            for (int step = 1; step < count; ++step)
+            {
+                int cand = (cur + step) % count;
+                if (fim.GetItem(cand).GetFileType()->GetClassification() != FileTypeClassification::Folder)
+                {
+                    target = cand;
+                    break;
+                }
+            }
+        }
+    }
+    else if (nonFolderCount == 1)
+    {
+        target = firstNonFolder;
+    }
+    else
+    {
+        target = (count > 1)
+            ? static_cast<int>(gRandomGenerator->NextU32(static_cast<u32>(count)))
+            : 0;
+        if (count > 1 && target == cur)
+            target = (cur + 1) % count;
+    }
+
+    _fileGridView->SelectItem(target, focusManager);
+    _viewModel->SetSelectedItem(_fileGridView->GetSelectedItem());
+    gUiSoundService.Play(UiSound::FavoriteToggle);
 }
 
 void RomBrowserView::InitVram(const VramContext& vramContext)

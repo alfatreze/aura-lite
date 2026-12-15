@@ -4,5 +4,6 @@ enum class RomBrowserSortMode
 {
     NameAscending,
     NameDescending,
-    LastModified
+    LastModified,
+    MostPlayed
 };

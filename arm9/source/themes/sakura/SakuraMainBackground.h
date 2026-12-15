@@ -15,9 +15,10 @@ public:
     void Update() override;
     void Draw(GraphicsContext& graphicsContext) override;
     void LoadResources(const ITheme& theme, const VramContext& vramContext) override;
+    void SetPetalDensity(u8 density) override;
 
 private:
-    static constexpr int PETAL_COUNT = 12;
+    static constexpr int MAX_PETALS = 20;
 
     struct Petal
     {
@@ -35,7 +36,8 @@ private:
     };
 
     const MaterialColorScheme* _materialColorScheme;
-    std::array<Petal, PETAL_COUNT> _petals;
+    std::array<Petal, MAX_PETALS> _petals;
+    int _activePetalCount = 12;
 
     void SpawnPetal(Petal& petal, bool initialSpread);
 };

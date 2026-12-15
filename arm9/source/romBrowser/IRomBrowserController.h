@@ -33,6 +33,8 @@ public:
     virtual void HideCheats() = 0;
     virtual void ShowDisplaySettings() = 0;
     virtual void HideDisplaySettings() = 0;
+    virtual void ShowSearch() = 0;
+    virtual void HideSearch() = 0;
     virtual void GotoSettingsScreen() = 0;
     virtual void CycleLayout() = 0;
     virtual void ToggleFavoritesView() = 0;
@@ -41,6 +43,23 @@ public:
     virtual bool IsFavorite(const FileInfo& fileInfo) const = 0;
     virtual RomBrowserViewMode GetViewMode() const = 0;
     virtual const char* GetCurrentFolderPath() const = 0;
+    virtual void GetFullPathForFile(const FileInfo& fileInfo, char* outPath, u32 maxLen) const = 0;
+
+    // Multi-slot saves, backups, per-game cheats, hide/delete, search, and live customization
+    virtual u8 GetGameSaveSlot(const FileInfo& fileInfo) const = 0;
+    virtual u8 CycleGameSaveSlot(const FileInfo& fileInfo) = 0;
+    virtual bool BackupGameSave(const FileInfo& fileInfo, char* outStatus, u32 maxLen) = 0;
+    virtual bool GetGameCheatsEnabled(const FileInfo& fileInfo) const = 0;
+    virtual bool ToggleGameCheats(const FileInfo& fileInfo) = 0;
+    virtual void HideFile(const FileInfo& fileInfo) = 0;
+    virtual bool DeleteFile(const FileInfo& fileInfo) = 0;
+    virtual void SetSearchQuery(const char* query) = 0;
+    virtual const char* GetSearchQuery() const = 0;
+
+    virtual const AppSettings& GetAppSettings() const = 0;
+    virtual AppSettings& GetMutableAppSettings() = 0;
+    virtual void SaveSettingsAsync() = 0;
+    virtual void NotifyThemeSettingsChanged() = 0;
 
     virtual void Update() = 0;
 

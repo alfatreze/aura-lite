@@ -35,8 +35,21 @@ RomBrowserViewModel::RomBrowserViewModel(IRomBrowserController* romBrowserContro
                     SdFolderSortType::LastModified, SdFolderSortDirection::Descending, false);
                 break;
             }
+            case RomBrowserSortMode::MostPlayed:
+            {
+                filterSortParams = SdFolderFilterSortParams(
+                    SdFolderSortType::MostPlayed, SdFolderSortDirection::Descending, false);
+                break;
+            }
         }
     }
+
+    const auto& appSettings = romBrowserController->GetAppSettings();
+    filterSortParams.currentFolderPath = romBrowserController->GetCurrentFolderPath();
+    filterSortParams.searchQuery = romBrowserController->GetSearchQuery();
+    filterSortParams.hiddenPaths = &appSettings.hiddenPaths;
+    filterSortParams.gameMeta = &appSettings.gameMeta;
+
     u64 startTick = gTickCounter.GetValue();
     const auto& sdFolder = romBrowserController->GetSdFolder();
     u32 filteredCount;

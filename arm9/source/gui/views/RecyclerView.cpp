@@ -4,6 +4,7 @@
 #include "gui/Gx.h"
 #include "gui/GraphicsContext.h"
 #include "gui/input/InputProvider.h"
+#include "bgm/UiSoundService.h"
 #include "RecyclerView.h"
 
 RecyclerView::RecyclerView(int x, int y, int width, int height, Mode mode)
@@ -334,7 +335,7 @@ SharedPtr<View> RecyclerView::MoveFocusVertical(const SharedPtr<View>& currentFo
 
 bool RecyclerView::HandleInput(const InputProvider& inputProvider, FocusManager& focusManager)
 {
-    if (_itemCount != 0 && inputProvider.Triggered(InputKey::L | InputKey::R))
+    if (_shoulderPagingEnabled && _itemCount != 0 && inputProvider.Triggered(InputKey::L | InputKey::R))
     {
         int direction = inputProvider.Triggered(InputKey::L) ? 1 : -1;
         int selected = _selectedItem->itemIdx;
@@ -632,6 +633,7 @@ void RecyclerView::ReleaseRange(int start, int end)
 
 void RecyclerView::SetSelectedItem(int itemIdx)
 {
+    bool changedSelection = false;
     if (_selectedItem)
     {
         if (_selectedItem->itemIdx == itemIdx)
@@ -645,11 +647,17 @@ void RecyclerView::SetSelectedItem(int itemIdx)
             ReleaseViewPoolEntry(_selectedItem->itemIdx);
         }
         _selectedItem = nullptr;
+        changedSelection = true;
     }
 
     if (itemIdx < 0 || itemIdx >= (int)_itemCount)
     {
         return;
+    }
+
+    if (changedSelection)
+    {
+        gUiSoundService.Play(UiSound::ScrollTick);
     }
 
     if (itemIdx >= _curRangeStart &&
