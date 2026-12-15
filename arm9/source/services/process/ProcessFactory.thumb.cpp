@@ -32,7 +32,7 @@ static auto diConfig = [] { return di::make_injector<injected_and_bound>(
     di::bind<RandomGenerator>().to((RandomGenerator&)*gRandomGenerator),
     di::bind<IAudioStreamPlayer>().to<AudioStreamPlayer>(),
     di::bind<IBgmService>().in(di::singleton).to<BgmService>(),
-    di::bind<>().to((const char*)"/_pico/settings.json"),
+    di::bind<>().to((const char*)"/_aura/settings.json"),
     di::bind<IAppSettingsService>().in(di::singleton).to<JsonAppSettingsService>()
 ); };
 

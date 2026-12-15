@@ -305,12 +305,35 @@ static std::unique_ptr<u8[]> writeJson(const AppSettings* appSettings, u32& leng
     return fileData;
 }
 
+static void ensureParentDirectories(const char* filePath)
+{
+    if (!filePath) return;
+    char buf[260]{};
+    size_t len = strlen(filePath);
+    if (len == 0 || len >= sizeof(buf)) return;
+    memcpy(buf, filePath, len + 1);
+
+    for (size_t i = 1; i < len; ++i)
+    {
+        if (buf[i] == '/')
+        {
+            buf[i] = 0;
+            FILINFO st{};
+            if (f_stat(buf, &st) != FR_OK)
+                f_mkdir(buf);
+            buf[i] = '/';
+        }
+    }
+}
+
 void JsonAppSettingsSerializer::Serialize(const AppSettings* appSettings, const char* filePath) const
 {
     u32 length = 0;
     std::unique_ptr<u8[]> fileData = writeJson(appSettings, length);
     if (!fileData || length == 0)
         return;
+
+    ensureParentDirectories(filePath);
 
     TCHAR tmpPath[260];
     mini_snprintf(tmpPath, sizeof(tmpPath), "%s.tmp", filePath);

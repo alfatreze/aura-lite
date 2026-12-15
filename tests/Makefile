@@ -11,6 +11,7 @@ SRCS := \
 	tests/test_cheats.cpp \
 	tests/test_state_machine_and_themes.cpp \
 	tests/test_user_journeys.cpp \
+	tests/test_v02_hardening.cpp \
 	tests/shims/host_fs.cpp \
 	tests/shims/host_stubs.cpp \
 	arm9/source/core/StringUtil.cpp \
@@ -28,7 +29,8 @@ SRCS := \
 	arm9/source/cheats/UsrCheatRepositoryFactory.cpp \
 	arm9/source/cheats/PicoLoaderCheatDataFactory.cpp \
 	arm9/source/themes/ThemeRepository.cpp \
-	arm9/source/themes/ThemeInfoFactory.thumb.cpp
+	arm9/source/themes/ThemeInfoFactory.thumb.cpp \
+	arm9/source/services/loader/LoaderCaps.cpp
 
 TARGET := tests/build/sakura_tests
 
