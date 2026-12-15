@@ -43,30 +43,105 @@ void pload_setCheatData(const pload_cheats_t* cheatData)
     sCheatData = cheatData;
 }
 
-void pload_start()
+static bool validateSingleLoaderBinary(const char* path, u32 minSize, u32& outSize, char* outError, size_t outErrorLen)
 {
+    File f;
+    if (f.Open(path, FA_OPEN_EXISTING | FA_READ) != FR_OK)
+    {
+        if (outError && outErrorLen > 0)
+            snprintf(outError, outErrorLen, "Missing %s", path);
+        return false;
+    }
+    u32 sz = f.GetSize();
+    if (sz < minSize || sz > 256u * 1024u)
+    {
+        f.Close();
+        if (outError && outErrorLen > 0)
+            snprintf(outError, outErrorLen, "Corrupt size in %s", path);
+        return false;
+    }
+    outSize = sz;
+    f.Close();
+    return true;
+}
+
+bool pload_validateBinaries(char* outError, size_t outErrorLen)
+{
+    u32 sz9 = 0, sz7 = 0;
+    if (!validateSingleLoaderBinary(PICO_LOADER_9_PATH, 512, sz9, outError, outErrorLen))
+        return false;
+    if (!validateSingleLoaderBinary(PICO_LOADER_7_PATH, sizeof(pload_header7_t), sz7, outError, outErrorLen))
+        return false;
+    return true;
+}
+
+bool pload_start(char* outError, size_t outErrorLen)
+{
+    // [N5] Validate & read both binaries BEFORE blanking screens, touching VRAM, or disabling IRQs.
+    auto file = new File();
+    if (file->Open(PICO_LOADER_9_PATH, FA_OPEN_EXISTING | FA_READ) != FR_OK)
+    {
+        delete file;
+        if (outError && outErrorLen > 0) snprintf(outError, outErrorLen, "Missing %s", PICO_LOADER_9_PATH);
+        return false;
+    }
+    u32 picoLoader9Size = file->GetSize();
+    if (picoLoader9Size < 512 || picoLoader9Size > 256u * 1024u)
+    {
+        file->Close();
+        delete file;
+        if (outError && outErrorLen > 0) snprintf(outError, outErrorLen, "Invalid picoLoader9.bin size");
+        return false;
+    }
+    auto picoLoader9 = new(cache_align) u8[picoLoader9Size];
+    u32 bytesRead9 = 0;
+    FRESULT fr9 = file->Read(picoLoader9, picoLoader9Size, bytesRead9);
+    file->Close();
+    if (fr9 != FR_OK || bytesRead9 != picoLoader9Size)
+    {
+        delete[] picoLoader9;
+        delete file;
+        if (outError && outErrorLen > 0) snprintf(outError, outErrorLen, "Read failed: picoLoader9.bin");
+        return false;
+    }
+
+    if (file->Open(PICO_LOADER_7_PATH, FA_OPEN_EXISTING | FA_READ) != FR_OK)
+    {
+        delete[] picoLoader9;
+        delete file;
+        if (outError && outErrorLen > 0) snprintf(outError, outErrorLen, "Missing %s", PICO_LOADER_7_PATH);
+        return false;
+    }
+    u32 picoLoader7Size = file->GetSize();
+    if (picoLoader7Size < sizeof(pload_header7_t) || picoLoader7Size > 256u * 1024u)
+    {
+        file->Close();
+        delete[] picoLoader9;
+        delete file;
+        if (outError && outErrorLen > 0) snprintf(outError, outErrorLen, "Invalid picoLoader7.bin size");
+        return false;
+    }
+    auto picoLoader7 = new(cache_align) u8[picoLoader7Size];
+    u32 bytesRead7 = 0;
+    FRESULT fr7 = file->Read(picoLoader7, picoLoader7Size, bytesRead7);
+    file->Close();
+    delete file;
+    if (fr7 != FR_OK || bytesRead7 != picoLoader7Size)
+    {
+        delete[] picoLoader9;
+        delete[] picoLoader7;
+        if (outError && outErrorLen > 0) snprintf(outError, outErrorLen, "Read failed: picoLoader7.bin");
+        return false;
+    }
+
     mem_setVramAMapping(MEM_VRAM_AB_LCDC);
     mem_setVramCMapping(MEM_VRAM_C_LCDC);
     mem_setVramDMapping(MEM_VRAM_D_LCDC);
 
-    auto file = new File();
-
-    file->Open(PICO_LOADER_9_PATH, FA_OPEN_EXISTING | FA_READ);
-    u32 picoLoader9Size = file->GetSize();
-    auto picoLoader9 = new(cache_align) u8[picoLoader9Size];
-    u32 bytesRead;
-    file->Read(picoLoader9, picoLoader9Size, bytesRead);
-    file->Close();
     DC_FlushRange(picoLoader9, picoLoader9Size);
     dma_ntrCopy16(3, picoLoader9, (void*)0x06800000, (picoLoader9Size + 1) & ~1);
     delete[] picoLoader9;
 
-    file->Open(PICO_LOADER_7_PATH, FA_OPEN_EXISTING | FA_READ);
-    u32 picoLoader7Size = file->GetSize();
-    auto picoLoader7 = new(cache_align) u8[picoLoader7Size];
-    file->Read(picoLoader7, picoLoader7Size, bytesRead);
-    file->Close();
-    delete file;
     DC_FlushRange(picoLoader7, picoLoader7Size);
     dma_ntrCopy16(3, picoLoader7, (void*)0x06840000, (picoLoader7Size + 1) & ~1);
     delete[] picoLoader7;
@@ -106,4 +181,5 @@ void pload_start()
     mem_setVramDMapping(MEM_VRAM_D_ARM7_20000);
     ipc_sendFifoMessage(IPC_CHANNEL_LOADER, 1);
     ((pico_loader_9_func_t)0x06800000)();
+    return true;
 }

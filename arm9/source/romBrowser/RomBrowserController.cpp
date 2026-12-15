@@ -10,6 +10,7 @@
 #include "bgm/UiSoundService.h"
 #include "picoLoaderBootstrap.h"
 #include "PicoLoaderProcess.h"
+#include "picoLoaderBootstrap.h"
 #include "settings/SettingsProcess.h"
 #include "FileType/ExtensionFileTypeProvider.h"
 #include "FileType/FileType.h"
@@ -632,6 +633,14 @@ bool RomBrowserController::LaunchMultiShellSwitcher()
     loadParams->argumentsLength = 0;
     pload_setCheatData(nullptr);
 
+    char loaderErr[64]{};
+    if (!pload_validateBinaries(loaderErr, sizeof(loaderErr)))
+    {
+        gUiSoundService.Play(UiSound::Cancel);
+        ShowToast(loaderErr[0] ? loaderErr : "Missing /_pico loader files");
+        return false;
+    }
+
     gUiSoundService.Play(UiSound::DrawerSlide);
     ShowToast("Opening Lumen...");
     gProcessManager.Goto<PicoLoaderProcess>();
@@ -1202,6 +1211,14 @@ void RomBrowserController::SetPicoLoaderParams() const
     }
     if (_triggerFileInfo.GetFileType()->TrySetLaunchParameters(loadParams, _navigatePath))
     {
+        char loaderErr[64]{};
+        if (!pload_validateBinaries(loaderErr, sizeof(loaderErr)))
+        {
+            gUiSoundService.Play(UiSound::Cancel);
+            const_cast<RomBrowserController*>(this)->ShowToast(loaderErr[0] ? loaderErr : "Missing /_pico loader files");
+            const_cast<RomBrowserController*>(this)->_launchFailedPending = true;
+            return;
+        }
         gProcessManager.Goto<PicoLoaderProcess>();
     }
     else
