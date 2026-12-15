@@ -149,6 +149,14 @@ namespace
             || (uc >= 'A' && uc <= 'Z')
             || (uc >= 'a' && uc <= 'z');
     }
+
+    void setFallbackOwnerManifest(aura::ProfilesManifest& manifest)
+    {
+        manifest = aura::ProfilesManifest{};
+        manifest.schemaVersion = aura::ProfilesManifest::kSchemaVersion;
+        manifest.profiles.push_back(aura::DefaultOwnerProfile());
+        manifest.activeUid = manifest.profiles[0].uid8;
+    }
 }  // namespace
 
 ProfileService::ProfileService()
@@ -161,9 +169,7 @@ void ProfileService::EnsureValidManifest()
 {
     if (_manifest.profiles.empty())
     {
-        _manifest.schemaVersion = aura::ProfilesManifest::kSchemaVersion;
-        _manifest.profiles.push_back(aura::DefaultOwnerProfile());
-        _manifest.activeUid = _manifest.profiles[0].uid8;
+        setFallbackOwnerManifest(_manifest);
         return;
     }
 
@@ -182,26 +188,50 @@ bool ProfileService::Load()
 {
     rtos_lockMutex(&_mutex);
     _autoSeeded = false;
+    _manifestCorrupt = false;
+    _manifestLoadStatus = aura::ManifestLoadStatus::Missing;
 
     const char* manifestPath = aura::ProfilePaths::ManifestPath();
-    AtomicFatFile::RecoverValidated(manifestPath, validateManifestFile, nullptr);
+    const bool recovered = AtomicFatFile::RecoverValidated(manifestPath, validateManifestFile, nullptr);
 
-    FILINFO st{};
-    if (f_stat(manifestPath, &st) != FR_OK)
+    if (!recovered)
     {
-        _manifest = aura::ProfilesManifest{};
-        _manifest.profiles.push_back(aura::DefaultOwnerProfile());
-        _manifest.activeUid = _manifest.profiles[0].uid8;
-        _autoSeeded = true;
+        const std::string bakPath = std::string(manifestPath) + ".bak";
+        const std::string partPath = std::string(manifestPath) + ".part";
+        FILINFO st{};
+        const FRESULT frMain = f_stat(manifestPath, &st);
+        const FRESULT frBak = f_stat(bakPath.c_str(), &st);
+        const FRESULT frPart = f_stat(partPath.c_str(), &st);
+        const bool cleanMissing =
+            (frMain == FR_NO_FILE || frMain == FR_NO_PATH) &&
+            (frBak == FR_NO_FILE || frBak == FR_NO_PATH) &&
+            (frPart == FR_NO_FILE || frPart == FR_NO_PATH);
+
+        if (cleanMissing)
+        {
+            setFallbackOwnerManifest(_manifest);
+            _autoSeeded = true;
+            _manifestCorrupt = false;
+            _manifestLoadStatus = aura::ManifestLoadStatus::Missing;
+            rtos_unlockMutex(&_mutex);
+            return Save();
+        }
+
+        // Recovery blocked or manifest/sidecars corrupt or unreadable:
+        // hold safe in-memory fallback (owner001) without overwriting disk files.
+        setFallbackOwnerManifest(_manifest);
+        _manifestCorrupt = true;
+        _manifestLoadStatus = aura::ManifestLoadStatus::CorruptOrUnsupported;
         rtos_unlockMutex(&_mutex);
-        return Save();
+        return false;
     }
 
     std::string rawJson;
     if (!readFatFileString(manifestPath, rawJson))
     {
-        _manifest = aura::ProfilesManifest{};
-        EnsureValidManifest();
+        setFallbackOwnerManifest(_manifest);
+        _manifestCorrupt = true;
+        _manifestLoadStatus = aura::ManifestLoadStatus::CorruptOrUnsupported;
         rtos_unlockMutex(&_mutex);
         return false;
     }
@@ -209,8 +239,9 @@ bool ProfileService::Load()
     aura::ProfilesManifest parsed;
     if (!aura::ParseProfilesManifestJson(rawJson, parsed))
     {
-        _manifest = aura::ProfilesManifest{};
-        EnsureValidManifest();
+        setFallbackOwnerManifest(_manifest);
+        _manifestCorrupt = true;
+        _manifestLoadStatus = aura::ManifestLoadStatus::CorruptOrUnsupported;
         rtos_unlockMutex(&_mutex);
         return false;
     }
@@ -223,6 +254,8 @@ bool ProfileService::Load()
 
     _manifest = std::move(parsed);
     EnsureValidManifest();
+    _manifestCorrupt = false;
+    _manifestLoadStatus = aura::ManifestLoadStatus::Loaded;
     rtos_unlockMutex(&_mutex);
     return true;
 }
@@ -230,6 +263,11 @@ bool ProfileService::Load()
 bool ProfileService::Save() const
 {
     rtos_lockMutex(&_mutex);
+    if (_manifestCorrupt)
+    {
+        rtos_unlockMutex(&_mutex);
+        return false;
+    }
 
     aura::ProfilesManifest snapshot = _manifest;
     if (snapshot.profiles.empty())
@@ -268,6 +306,17 @@ bool ProfileService::Save() const
 
     rtos_unlockMutex(&_mutex);
     return allProfilesOk;
+}
+
+bool ProfileService::ResetCorruptManifestToDefault()
+{
+    rtos_lockMutex(&_mutex);
+    setFallbackOwnerManifest(_manifest);
+    _autoSeeded = true;
+    _manifestCorrupt = false;
+    _manifestLoadStatus = aura::ManifestLoadStatus::Loaded;
+    rtos_unlockMutex(&_mutex);
+    return Save();
 }
 
 const aura::UserProfile& ProfileService::GetActiveProfile() const
@@ -336,6 +385,9 @@ bool ProfileService::CycleActiveProfile(std::string_view pinAttempt)
 
 bool ProfileService::SwitchProfile(std::string_view uid8, std::string_view pinAttempt)
 {
+    if (_manifestCorrupt)
+        return false;
+
     const aura::UserProfile* target = FindProfile(uid8);
     if (!target)
         return false;
@@ -343,8 +395,14 @@ bool ProfileService::SwitchProfile(std::string_view uid8, std::string_view pinAt
     if (!aura::VerifyKidLockPin(*target, pinAttempt))
         return false;
 
+    std::string prevUid = _manifest.activeUid;
     _manifest.activeUid = target->uid8;
-    return Save();
+    if (!Save())
+    {
+        _manifest.activeUid = std::move(prevUid);
+        return false;
+    }
+    return true;
 }
 
 bool ProfileService::CreateProfile(
@@ -353,6 +411,8 @@ bool ProfileService::CreateProfile(
     std::string_view pinCombo,
     aura::UserProfile* outCreated)
 {
+    if (_manifestCorrupt)
+        return false;
     if (_manifest.profiles.size() >= 8)
         return false;
     if (!aura::IsValidKidLockPin(pinCombo))

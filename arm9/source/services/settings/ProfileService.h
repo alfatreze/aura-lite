@@ -40,6 +40,9 @@ public:
     bool Save() const;
 
     bool WasAutoSeeded() const { return _autoSeeded; }
+    bool IsManifestCorrupt() const { return _manifestCorrupt; }
+    aura::ManifestLoadStatus GetManifestLoadStatus() const { return _manifestLoadStatus; }
+    bool ResetCorruptManifestToDefault();
     size_t GetProfileCount() const { return _manifest.profiles.size(); }
     const aura::ProfilesManifest& GetManifest() const { return _manifest; }
     const std::vector<aura::UserProfile>& GetProfiles() const { return _manifest.profiles; }
@@ -103,6 +106,8 @@ public:
 private:
     aura::ProfilesManifest _manifest;
     bool _autoSeeded = false;
+    bool _manifestCorrupt = false;
+    aura::ManifestLoadStatus _manifestLoadStatus = aura::ManifestLoadStatus::Missing;
     mutable rtos_mutex_t _mutex{};
 
     void EnsureValidManifest();
