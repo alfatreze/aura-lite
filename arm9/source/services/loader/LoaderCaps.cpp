@@ -5,6 +5,7 @@
 #pragma push_macro("snprintf")
 #undef snprintf
 #include "aura/profiles.hpp"
+#include "aura/profile_state_format.hpp"
 #pragma pop_macro("snprintf")
 #include "core/mini-printf.h"
 #include "core/StringUtil.h"
@@ -15,6 +16,7 @@
 #include "host_fs.h"
 #endif
 
+#include <algorithm>
 #include <array>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,12 +24,15 @@
 #include <strings.h>
 #include <string>
 #include <string_view>
+#include <time.h>
 #include <vector>
 
 namespace
 {
     constexpr const char* kLaunchStatePath = "/_aura/state/launch.json";
-    constexpr const char* kOwnerPlaytimePath = "/_aura/playtime.txt";
+    constexpr const char* kOwnerPlaytimeLegacyTxtPath = "/_aura/playtime.txt";
+    constexpr const char* kPicoPlaytimeLegacyTxtPath = "/_pico/playtime.txt";
+    constexpr u32 kMaxPlaytimeFileBytes = 256u * 1024u;
     constexpr const char* kNdsBootstrapGlobalIni = "/_nds/nds-bootstrap.ini";
     constexpr const char* kNdsBootstrapBackupIni = "/_aura/backups/nds-bootstrap.ini.bak";
     constexpr const char* kNdsBootstrapTxJson = "/_aura/state/nds-bootstrap.tx.json";
@@ -406,120 +411,239 @@ namespace
         return strcasecmp(uid8, "owner001") == 0 || strcasecmp(uid8, "owner") == 0;
     }
 
-    void buildProfilePlaytimePath(const char* uid8, char* outPath, size_t outSize)
+    std::string resolveCanonicalPlaytimeUid8(const char* uid8)
     {
         if (isOwnerProfileUid(uid8))
-        {
-            StringUtil::Copy(outPath, kOwnerPlaytimePath, static_cast<u32>(outSize));
-            return;
-        }
-        char cleanUid[9]{};
-        aura_sanitize_uid8(uid8, cleanUid);
-        mini_snprintf(outPath, outSize, "/_aura/p/%s/playtime.txt", cleanUid);
+            return "owner001";
+        return aura::SanitizeProfileUid8(uid8);
     }
 
-    bool recordPlaytimeToPath(const char* playtimePath, const char* gameCode, u32 durationMinutes)
+    bool readFatFileBounded(const char* path, u32 maxBytes, std::string& out)
     {
-        if (!playtimePath || !gameCode || gameCode[0] == '\0')
+        out.clear();
+        File f;
+        if (f.Open(path, FA_READ | FA_OPEN_EXISTING) != FR_OK)
             return false;
 
-        struct Entry
+        const u32 sz = static_cast<u32>(f.GetSize());
+        if (sz == 0 || sz > maxBytes)
         {
-            std::string code;
-            u32 minutes;
-        };
-        std::vector<Entry> rows;
-
-        {
-            File f;
-            if (f.Open(playtimePath, FA_READ | FA_OPEN_EXISTING) == FR_OK)
-            {
-                u32 sz = f.GetSize();
-                if (sz > 0 && sz < 32 * 1024)
-                {
-                    std::string text(sz, '\0');
-                    if (f.ReadExact(text.data(), sz))
-                    {
-                        size_t pos = 0;
-                        while (pos < text.size())
-                        {
-                            size_t end = text.find('\n', pos);
-                            if (end == std::string::npos) end = text.size();
-                            std::string line = text.substr(pos, end - pos);
-                            if (!line.empty() && line.back() == '\r') line.pop_back();
-                            size_t eq = line.find('=');
-                            if (eq != std::string::npos && eq > 0)
-                            {
-                                rows.push_back(Entry {
-                                    line.substr(0, eq),
-                                    static_cast<u32>(strtoul(line.substr(eq + 1).c_str(), nullptr, 10))
-                                });
-                            }
-                            pos = end + 1;
-                        }
-                    }
-                }
-            }
+            f.Close();
+            return false;
         }
 
-        bool updated = false;
-        for (auto& r : rows)
+        out.resize(sz);
+        u32 bytesRead = 0;
+        if (f.Read(out.data(), sz, bytesRead) != FR_OK || bytesRead != sz)
         {
-            if (r.code == gameCode)
-            {
-                r.minutes += durationMinutes;
-                updated = true;
-                break;
-            }
+            f.Close();
+            out.clear();
+            return false;
         }
-        if (!updated)
-        {
-            rows.push_back(Entry { gameCode, durationMinutes });
-        }
-
-        std::string out;
-        for (const auto& r : rows)
-        {
-            char lineBuf[96]{};
-            int n = mini_snprintf(lineBuf, sizeof(lineBuf), "%s=%lu\n", r.code.c_str(), static_cast<unsigned long>(r.minutes));
-            if (n > 0) out.append(lineBuf, static_cast<size_t>(n));
-        }
-
-        return AtomicFatFile::WriteValidated(playtimePath, out.data(), static_cast<u32>(out.size()));
+        return f.Close() == FR_OK;
     }
 
-    u32 loadPlaytimeFromPath(const char* playtimePath, const char* gameCode)
+    bool validatePlaytimeJsonFile(const char* path, void*)
     {
-        if (!playtimePath || !gameCode || gameCode[0] == '\0')
-            return 0;
+        std::string raw;
+        if (!readFatFileBounded(path, kMaxPlaytimeFileBytes, raw))
+            return false;
+        aura::ProfilePlaytimeDoc doc{};
+        return aura::ParseProfilePlaytimeJson(raw, doc);
+    }
 
-        File f;
-        if (f.Open(playtimePath, FA_READ | FA_OPEN_EXISTING) != FR_OK)
-            return 0;
-
-        u32 sz = f.GetSize();
-        if (sz == 0 || sz >= 32 * 1024)
-            return 0;
-
-        std::string text(sz, '\0');
-        if (!f.ReadExact(text.data(), sz))
-            return 0;
-
+    bool isValidLegacyPlaytimeTxtContent(std::string_view raw)
+    {
+        if (raw.empty())
+            return false;
         size_t pos = 0;
-        while (pos < text.size())
+        while (pos < raw.size())
         {
-            size_t end = text.find('\n', pos);
-            if (end == std::string::npos) end = text.size();
-            std::string line = text.substr(pos, end - pos);
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            size_t eq = line.find('=');
-            if (eq != std::string::npos && line.substr(0, eq) == gameCode)
+            size_t end = raw.find('\n', pos);
+            if (end == std::string_view::npos)
+                end = raw.size();
+            std::string_view line = raw.substr(pos, end - pos);
+            if (!line.empty() && line.back() == '\r')
+                line.remove_suffix(1);
+
+            for (unsigned char c : line)
             {
-                return static_cast<u32>(strtoul(line.substr(eq + 1).c_str(), nullptr, 10));
+                if (c < 0x20u && c != '\t')
+                    return false;
             }
+
+            if (!line.empty() && line.front() != '#')
+            {
+                const size_t eq = line.find('=');
+                if (eq == std::string_view::npos || eq == 0)
+                    return false;
+                std::string_view val = line.substr(eq + 1);
+                while (!val.empty() && (val.front() == ' ' || val.front() == '\t'))
+                    val.remove_prefix(1);
+                while (!val.empty() && (val.back() == ' ' || val.back() == '\t'))
+                    val.remove_suffix(1);
+                if (val.empty())
+                    return false;
+                for (unsigned char c : val)
+                {
+                    if (c < '0' || c > '9')
+                        return false;
+                }
+            }
+
             pos = end + 1;
         }
-        return 0;
+        return true;
+    }
+
+    bool validateLegacyPlaytimeTxtFile(const char* path, void*)
+    {
+        std::string raw;
+        if (!readFatFileBounded(path, kMaxPlaytimeFileBytes, raw))
+            return false;
+        return isValidLegacyPlaytimeTxtContent(raw);
+    }
+
+    bool loadOrMigratePlaytimeDoc(
+        const std::string& cleanUid,
+        aura::ProfilePlaytimeDoc& outDoc,
+        bool& outJsonExisted,
+        bool& outMigratedFromLegacy)
+    {
+        outDoc = aura::ProfilePlaytimeDoc{};
+        outDoc.uid8 = cleanUid;
+        outJsonExisted = false;
+        outMigratedFromLegacy = false;
+
+        const std::string jsonPath = aura::ProfilePaths::PlaytimePath(cleanUid);
+        if (hasAnyFileOrSidecar(jsonPath.c_str()))
+        {
+            outJsonExisted = true;
+            if (!AtomicFatFile::RecoverValidated(jsonPath.c_str(), validatePlaytimeJsonFile, nullptr))
+                return false;
+
+            std::string raw;
+            if (!readFatFileBounded(jsonPath.c_str(), kMaxPlaytimeFileBytes, raw))
+                return false;
+
+            if (!aura::ParseProfilePlaytimeJson(raw, outDoc))
+                return false;
+
+            outDoc.uid8 = cleanUid;
+            return true;
+        }
+
+        std::vector<std::string> legacyCandidates;
+        legacyCandidates.push_back(std::string("/_aura/p/") + cleanUid + "/playtime.txt");
+        if (cleanUid == "owner001")
+        {
+            legacyCandidates.push_back(kOwnerPlaytimeLegacyTxtPath);
+            legacyCandidates.push_back(kPicoPlaytimeLegacyTxtPath);
+        }
+
+        for (const std::string& txtPath : legacyCandidates)
+        {
+            if (!hasAnyFileOrSidecar(txtPath.c_str()))
+                continue;
+
+            if (!AtomicFatFile::RecoverValidated(txtPath.c_str(), validateLegacyPlaytimeTxtFile, nullptr))
+                return false;
+
+            std::string rawTxt;
+            if (!readFatFileBounded(txtPath.c_str(), kMaxPlaytimeFileBytes, rawTxt))
+                return false;
+            if (!isValidLegacyPlaytimeTxtContent(rawTxt))
+                return false;
+
+            aura::ProfilePlaytimeDoc parsedTxt{};
+            if (!aura::ParseLegacyPlaytimeTxt(rawTxt, cleanUid, parsedTxt))
+                return false;
+
+            for (const auto& entry : parsedTxt.entries)
+            {
+                bool merged = false;
+                for (auto& existing : outDoc.entries)
+                {
+                    if (existing.id == entry.id)
+                    {
+                        existing.playMinutes = std::max(existing.playMinutes, entry.playMinutes);
+                        existing.playCount = std::max(existing.playCount, entry.playCount);
+                        merged = true;
+                        break;
+                    }
+                }
+                if (!merged)
+                    outDoc.entries.push_back(entry);
+            }
+            outMigratedFromLegacy = true;
+        }
+
+        return true;
+    }
+
+    u32 fnv1a32Update(u32 h, const void* data, size_t len)
+    {
+        const u8* p = static_cast<const u8*>(data);
+        for (size_t i = 0; i < len; ++i)
+        {
+            h ^= static_cast<u32>(p[i]);
+            h *= 16777619u;
+        }
+        return h;
+    }
+
+    void generateLaunchSessionId(
+        const char* uid8,
+        const char* gameCode,
+        const char* romPath,
+        const char* savePath,
+        u8 saveSlot,
+        time_t nowTime,
+        char* outSessionId,
+        size_t outSize)
+    {
+        if (!outSessionId || outSize == 0)
+            return;
+
+        static u32 sSessionSeq = 0;
+        ++sSessionSeq;
+
+        char code[5]{};
+        size_t cw = 0;
+        if (gameCode)
+        {
+            for (size_t i = 0; gameCode[i] != '\0' && cw < 4; ++i)
+            {
+                unsigned char uc = static_cast<unsigned char>(gameCode[i]);
+                if ((uc >= '0' && uc <= '9') || (uc >= 'A' && uc <= 'Z'))
+                    code[cw++] = static_cast<char>(uc);
+                else if (uc >= 'a' && uc <= 'z')
+                    code[cw++] = static_cast<char>(uc - 'a' + 'A');
+            }
+        }
+        if (cw == 0)
+            StringUtil::Copy(code, "GAME", sizeof(code));
+        else
+            code[cw] = '\0';
+
+        u32 h = 2166136261u;
+        if (uid8) h = fnv1a32Update(h, uid8, strlen(uid8));
+        if (romPath) h = fnv1a32Update(h, romPath, strlen(romPath));
+        if (savePath) h = fnv1a32Update(h, savePath, strlen(savePath));
+        h = fnv1a32Update(h, &saveSlot, sizeof(saveSlot));
+        const u64 t64 = static_cast<u64>(nowTime);
+        h = fnv1a32Update(h, &t64, sizeof(t64));
+        const clock_t clk = clock();
+        h = fnv1a32Update(h, &clk, sizeof(clk));
+        h = fnv1a32Update(h, &sSessionSeq, sizeof(sSessionSeq));
+
+        mini_snprintf(
+            outSessionId,
+            static_cast<unsigned int>(outSize),
+            "%s_%08lx_%08lx",
+            code,
+            static_cast<unsigned long>(h),
+            static_cast<unsigned long>(sSessionSeq));
     }
 }
 
@@ -719,26 +843,84 @@ NdsBootstrapRestoreStatus RestoreNdsBootstrapIniTx()
 
 bool RecordRasalopaPlaytimeSession(const char* gameCode, u32 durationMinutes)
 {
-    return recordPlaytimeToPath(kOwnerPlaytimePath, gameCode, durationMinutes);
+    return RecordRasalopaPlaytimeSessionForProfile("owner001", gameCode, durationMinutes, nullptr);
 }
 
 u32 LoadRasalopaPlaytimeTotal(const char* gameCode)
 {
-    return loadPlaytimeFromPath(kOwnerPlaytimePath, gameCode);
+    return LoadRasalopaPlaytimeTotalForProfile("owner001", gameCode);
 }
 
-bool RecordRasalopaPlaytimeSessionForProfile(const char* uid8, const char* gameCode, u32 durationMinutes)
+bool RecordRasalopaPlaytimeSessionForProfile(
+    const char* uid8,
+    const char* gameCode,
+    u32 durationMinutes,
+    const char* sessionId)
 {
-    char path[128]{};
-    buildProfilePlaytimePath(uid8, path, sizeof(path));
-    return recordPlaytimeToPath(path, gameCode, durationMinutes);
+    if (!gameCode || gameCode[0] == '\0')
+        return false;
+
+    const std::string cleanUid = resolveCanonicalPlaytimeUid8(uid8);
+    aura::ProfilePlaytimeDoc doc{};
+    bool jsonExisted = false;
+    bool migratedFromLegacy = false;
+    if (!loadOrMigratePlaytimeDoc(cleanUid, doc, jsonExisted, migratedFromLegacy))
+        return false;
+
+    const std::string_view sidView = (sessionId && sessionId[0] != '\0')
+        ? std::string_view(sessionId)
+        : std::string_view{};
+
+    if (!sidView.empty() &&
+        std::find(doc.appliedSessions.begin(), doc.appliedSessions.end(), sidView) != doc.appliedSessions.end())
+    {
+        return true;
+    }
+
+    if (!aura::CreditPlaytimeSessionIdempotent(doc, gameCode, durationMinutes, sidView))
+        return false;
+
+    const std::string json = aura::SerializeProfilePlaytimeJson(doc);
+    if (json.size() > kMaxPlaytimeFileBytes)
+        return false;
+
+    const std::string jsonPath = aura::ProfilePaths::PlaytimePath(cleanUid);
+    return AtomicFatFile::WriteValidated(
+        jsonPath.c_str(),
+        json.data(),
+        static_cast<u32>(json.size()),
+        validatePlaytimeJsonFile,
+        nullptr);
 }
 
 u32 LoadRasalopaPlaytimeTotalForProfile(const char* uid8, const char* gameCode)
 {
-    char path[128]{};
-    buildProfilePlaytimePath(uid8, path, sizeof(path));
-    return loadPlaytimeFromPath(path, gameCode);
+    if (!gameCode || gameCode[0] == '\0')
+        return 0;
+
+    const std::string cleanUid = resolveCanonicalPlaytimeUid8(uid8);
+    aura::ProfilePlaytimeDoc doc{};
+    bool jsonExisted = false;
+    bool migratedFromLegacy = false;
+    if (!loadOrMigratePlaytimeDoc(cleanUid, doc, jsonExisted, migratedFromLegacy))
+        return 0;
+
+    if (!jsonExisted && migratedFromLegacy)
+    {
+        const std::string json = aura::SerializeProfilePlaytimeJson(doc);
+        if (json.size() <= kMaxPlaytimeFileBytes)
+        {
+            const std::string jsonPath = aura::ProfilePaths::PlaytimePath(cleanUid);
+            AtomicFatFile::WriteValidated(
+                jsonPath.c_str(),
+                json.data(),
+                static_cast<u32>(json.size()),
+                validatePlaytimeJsonFile,
+                nullptr);
+        }
+    }
+
+    return aura::LookupPlaytimeMinutes(doc, gameCode);
 }
 
 bool SaveAuraLaunchStateAtomic(const AuraLaunchState& state)
@@ -760,11 +942,11 @@ bool SaveAuraLaunchStateAtomic(const AuraLaunchState& state)
 #endif
 }
 
-bool LoadAndConsumeAuraLaunchState(AuraLaunchState& outState)
+bool LoadAuraLaunchStatePeek(AuraLaunchState& outState)
 {
 #if !defined(__NDS__)
     std::string hostPath = HostFs::ResolvePath(kLaunchStatePath);
-    return aura_load_and_consume_launch_state(hostPath.c_str(), &outState);
+    return aura_peek_launch_state(hostPath.c_str(), &outState);
 #else
     memset(&outState, 0, sizeof(outState));
     AtomicFatFile::RecoverValidated(kLaunchStatePath, validateLaunchStateFile, nullptr);
@@ -772,18 +954,16 @@ bool LoadAndConsumeAuraLaunchState(AuraLaunchState& outState)
     File f;
     if (f.Open(kLaunchStatePath, FA_READ | FA_OPEN_EXISTING) != FR_OK)
         return false;
-    u32 sz = f.GetSize();
+    u32 sz = static_cast<u32>(f.GetSize());
     if (sz == 0 || sz >= 1024)
     {
         f.Close();
-        f_unlink(kLaunchStatePath);
         return false;
     }
     char buf[1024]{};
     u32 bytesRead = 0;
-    const bool readOk = (f.Read(buf, sz, bytesRead) == FR_OK && bytesRead > 0);
+    const bool readOk = (f.Read(buf, sz, bytesRead) == FR_OK && bytesRead == sz);
     f.Close();
-    f_unlink(kLaunchStatePath);
     if (!readOk)
         return false;
     buf[bytesRead < sizeof(buf) ? bytesRead : (sizeof(buf) - 1)] = '\0';
@@ -791,23 +971,64 @@ bool LoadAndConsumeAuraLaunchState(AuraLaunchState& outState)
 #endif
 }
 
+bool AckAuraLaunchState()
+{
+#if !defined(__NDS__)
+    std::string hostPath = HostFs::ResolvePath(kLaunchStatePath);
+    return aura_ack_launch_state(hostPath.c_str());
+#else
+    const std::string partPath = std::string(kLaunchStatePath) + ".part";
+    const std::string bakPath = std::string(kLaunchStatePath) + ".bak";
+    if (isRegularFatFile(partPath.c_str()))
+        f_unlink(partPath.c_str());
+    if (isRegularFatFile(bakPath.c_str()))
+        f_unlink(bakPath.c_str());
+    if (isRegularFatFile(kLaunchStatePath))
+        return f_unlink(kLaunchStatePath) == FR_OK;
+    return true;
+#endif
+}
+
+bool LoadAndConsumeAuraLaunchState(AuraLaunchState& outState)
+{
+#if !defined(__NDS__)
+    std::string hostPath = HostFs::ResolvePath(kLaunchStatePath);
+    return aura_load_and_consume_launch_state(hostPath.c_str(), &outState);
+#else
+    const bool ok = LoadAuraLaunchStatePeek(outState);
+    if (ok || isRegularFatFile(kLaunchStatePath))
+        AckAuraLaunchState();
+    return ok;
+#endif
+}
+
 bool ConsumeLaunchStateAndCreditPlaytime(u32 playFrames, AuraLaunchState* outConsumedState)
 {
     AuraLaunchState st{};
-    if (!LoadAndConsumeAuraLaunchState(st))
+    if (!LoadAuraLaunchStatePeek(st))
+    {
+        AckAuraLaunchState();
         return false;
+    }
 
     if (outConsumedState)
         *outConsumedState = st;
 
     if (!st.valid || playFrames == 0 || st.gameCode[0] == '\0')
+    {
+        AckAuraLaunchState();
         return true;
+    }
 
     u32 minutes = playFrames / 3600u;
     if (minutes == 0)
         minutes = 1u;
 
-    return RecordRasalopaPlaytimeSessionForProfile(st.uid8, st.gameCode, minutes);
+    if (!RecordRasalopaPlaytimeSessionForProfile(st.uid8, st.gameCode, minutes, st.sessionId))
+        return false;
+
+    AckAuraLaunchState();
+    return true;
 }
 
 bool ProcessBootPlaytimeReturn(int argc, const char* const* argv, AuraLaunchState* outConsumedState)
@@ -881,7 +1102,17 @@ bool PreparePicoLoaderNdsLaunch(
     aura_sanitize_gamecode4(gameCode4, state.gameCode);
     StringUtil::Copy(state.savePath, outSavePath, sizeof(state.savePath));
     StringUtil::Copy(state.loaderId, "rasalopa", sizeof(state.loaderId));
-    state.launchedAtUtc = 0;
+    const time_t nowTime = time(nullptr);
+    state.launchedAtUtc = (nowTime > 0) ? static_cast<uint64_t>(nowTime) : 0ULL;
+    generateLaunchSessionId(
+        state.uid8,
+        state.gameCode,
+        state.romPath,
+        state.savePath,
+        saveSlot,
+        nowTime,
+        state.sessionId,
+        sizeof(state.sessionId));
     state.valid = true;
 
     if (!SaveAuraLaunchStateAtomic(state))

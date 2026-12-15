@@ -2,6 +2,10 @@
 #include "ProfileService.h"
 
 #include "aura/aura_resolve_save.h"
+#pragma push_macro("snprintf")
+#undef snprintf
+#include "aura/profile_state_format.hpp"
+#pragma pop_macro("snprintf")
 #include "core/mini-printf.h"
 #include "core/StringUtil.h"
 #include "fat/AtomicFatFile.h"
@@ -40,42 +44,6 @@ namespace
         return f.Close() == FR_OK;
     }
 
-    bool parseFavoritesJsonArray(const std::string& raw, std::vector<String<char, 256>>* outFavorites)
-    {
-        size_t pos = aura::detail::SkipWs(raw, 0);
-        if (pos >= raw.size() || raw[pos] != '[')
-            return false;
-        ++pos;
-
-        bool expectEntryOrClose = true;
-        while (pos < raw.size())
-        {
-            pos = aura::detail::SkipWs(raw, pos);
-            if (pos >= raw.size())
-                return false;
-            if (raw[pos] == ']')
-            {
-                pos = aura::detail::SkipWs(raw, pos + 1);
-                return pos == raw.size();
-            }
-            if (!expectEntryOrClose)
-            {
-                if (raw[pos] != ',')
-                    return false;
-                ++pos;
-                expectEntryOrClose = true;
-                continue;
-            }
-            std::string entry;
-            if (!aura::detail::ParseJsonString(raw, pos, entry))
-                return false;
-            if (outFavorites && !entry.empty() && outFavorites->size() < 64)
-                outFavorites->emplace_back(entry.c_str());
-            expectEntryOrClose = false;
-        }
-        return false;
-    }
-
     bool validateManifestFile(const char* path, void*)
     {
         std::string raw;
@@ -99,28 +67,8 @@ namespace
         std::string raw;
         if (!readFatFileString(path, raw))
             return false;
-        return parseFavoritesJsonArray(raw, nullptr);
-    }
-
-    std::string escapeJsonString(const char* s)
-    {
-        std::string out;
-        if (!s)
-            return out;
-        for (size_t i = 0; s[i] != '\0'; ++i)
-        {
-            char c = s[i];
-            if (c == '"' || c == '\\')
-            {
-                out.push_back('\\');
-                out.push_back(c);
-            }
-            else if (static_cast<unsigned char>(c) >= 32)
-            {
-                out.push_back(c);
-            }
-        }
-        return out;
+        std::vector<std::string> parsedKeys;
+        return aura::ParseProfileFavoritesJson(raw, parsedKeys);
     }
 
     u32 readLe32(const u8* p)
@@ -486,25 +434,36 @@ bool ProfileService::LoadProfileFavorites(
     if (!readFatFileString(path.c_str(), raw))
         return false;
 
-    return parseFavoritesJsonArray(raw, &outFavorites);
+    std::vector<std::string> parsedKeys;
+    if (!aura::ParseProfileFavoritesJson(raw, parsedKeys))
+        return false;
+
+    for (const auto& k : parsedKeys)
+    {
+        if (outFavorites.size() >= 64)
+            break;
+        outFavorites.emplace_back(k.c_str());
+    }
+    return true;
 }
 
 bool ProfileService::SaveProfileFavorites(
     std::string_view uid8,
     const std::vector<String<char, 256>>& favorites) const
 {
-    std::string path = aura::ProfilePaths::FavoritesPath(aura::SanitizeProfileUid8(uid8));
-    std::string out = "[\n";
-    for (size_t i = 0; i < favorites.size(); ++i)
+    const std::string cleanUid = aura::SanitizeProfileUid8(uid8);
+    const std::string path = aura::ProfilePaths::FavoritesPath(cleanUid);
+
+    std::vector<std::string> keys;
+    keys.reserve(favorites.size());
+    for (const auto& fav : favorites)
     {
-        out += "  \"";
-        out += escapeJsonString(favorites[i].GetString());
-        out += '"';
-        if (i + 1 < favorites.size())
-            out.push_back(',');
-        out.push_back('\n');
+        const char* s = fav.GetString();
+        if (s && s[0] != '\0')
+            keys.emplace_back(s);
     }
-    out += "]\n";
+
+    const std::string out = aura::SerializeProfileFavoritesJson(cleanUid, keys);
     return AtomicFatFile::WriteValidated(
         path.c_str(),
         out.data(),

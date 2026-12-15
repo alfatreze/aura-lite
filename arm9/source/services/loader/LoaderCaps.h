@@ -38,20 +38,30 @@ bool PrepareNdsBootstrapLaunchSafe(const char* romPath, const char* savePath, bo
 /// @brief Safely restores or cleans up /_nds/nds-bootstrap.ini using /_aura/state/nds-bootstrap.tx.json.
 NdsBootstrapRestoreStatus RestoreNdsBootstrapIniTx();
 
-/// @brief Accumulates playtime minutes for gameCode in crash-safe /_aura/playtime.txt (rasalopa-compatible).
+/// @brief Accumulates playtime minutes for gameCode in crash-safe /_aura/p/owner001/playtime.json (migrating legacy .txt).
 bool RecordRasalopaPlaytimeSession(const char* gameCode, u32 durationMinutes);
 
-/// @brief Reads accumulated playtime minutes for gameCode from /_aura/playtime.txt.
+/// @brief Reads accumulated playtime minutes for gameCode from /_aura/p/owner001/playtime.json (migrating legacy .txt).
 u32 LoadRasalopaPlaytimeTotal(const char* gameCode);
 
-/// @brief Accumulates playtime minutes for uid8 + gameCode (owner -> /_aura/playtime.txt, secondary -> /_aura/p/<uid8>/playtime.txt).
-bool RecordRasalopaPlaytimeSessionForProfile(const char* uid8, const char* gameCode, u32 durationMinutes);
+/// @brief Accumulates playtime minutes for uid8 + gameCode in canonical /_aura/p/<uid8>/playtime.json (with optional idempotent sessionId).
+bool RecordRasalopaPlaytimeSessionForProfile(
+    const char* uid8,
+    const char* gameCode,
+    u32 durationMinutes,
+    const char* sessionId = nullptr);
 
-/// @brief Reads accumulated playtime minutes for uid8 + gameCode.
+/// @brief Reads accumulated playtime minutes for uid8 + gameCode from canonical /_aura/p/<uid8>/playtime.json (migrating legacy .txt).
 u32 LoadRasalopaPlaytimeTotalForProfile(const char* uid8, const char* gameCode);
 
 /// @brief Atomically persists /_aura/state/launch.json.
 bool SaveAuraLaunchStateAtomic(const AuraLaunchState& state);
+
+/// @brief Reads and validates /_aura/state/launch.json without unlinking it.
+bool LoadAuraLaunchStatePeek(AuraLaunchState& outState);
+
+/// @brief Unlinks /_aura/state/launch.json and its .part/.bak sidecars after durable handling.
+bool AckAuraLaunchState();
 
 /// @brief Loads and consumes (deletes) /_aura/state/launch.json.
 bool LoadAndConsumeAuraLaunchState(AuraLaunchState& outState);
