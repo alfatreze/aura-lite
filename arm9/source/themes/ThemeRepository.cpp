@@ -7,6 +7,12 @@ void ThemeRepository::Initialize()
 {
     NullFileTypeProvider fileTypeProvider;
     _themesFolder = SdFolderFactory(&fileTypeProvider).CreateFromPath("/_pico/themes");
+    if (!_themesFolder)
+    {
+        _numberOfThemes = 0;
+        _themeFolders.reset();
+        return;
+    }
     auto filterSortParams = SdFolderFilterSortParams(SdFolderSortType::Name, SdFolderSortDirection::Ascending, false);
     _themeFolders = _themesFolder->FilterAndSort(filterSortParams, _numberOfThemes);
 }

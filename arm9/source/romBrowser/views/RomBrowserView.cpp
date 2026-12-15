@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <ctype.h>
 #include "core/mini-printf.h"
+#include "core/StringUtil.h"
 #include "IconGridItemView.h"
 #include "gui/GraphicsContext.h"
 #include "gui/input/InputProvider.h"
@@ -68,14 +69,25 @@ void RomBrowserView::JumpByLetter(int direction, FocusManager& focusManager)
     if (count <= 1)
         return;
 
+    const bool cleanNames = _viewModel->GetRomBrowserController()->GetAppSettings().cleanFilenames;
+    auto getBucket = [&](int index) -> char
+    {
+        const char* raw = fim.GetItem(index).GetFileName();
+        if (!cleanNames)
+            return normalizeInitialChar(raw);
+        char cleanBuf[64];
+        StringUtil::CleanRomDisplayName(cleanBuf, raw, sizeof(cleanBuf));
+        return normalizeInitialChar(cleanBuf);
+    };
+
     int cur = std::clamp(_viewModel->GetSelectedItem(), 0, count - 1);
-    char curBucket = normalizeInitialChar(fim.GetItem(cur).GetFileName());
+    char curBucket = getBucket(cur);
     int target = -1;
 
     for (int step = 1; step < count; ++step)
     {
         int idx = (cur + direction * step + count * 2) % count;
-        char b = normalizeInitialChar(fim.GetItem(idx).GetFileName());
+        char b = getBucket(idx);
         if (b != curBucket)
         {
             target = idx;
@@ -83,7 +95,7 @@ void RomBrowserView::JumpByLetter(int direction, FocusManager& focusManager)
             if (direction < 0)
             {
                 int prevIdx = (target - 1 + count) % count;
-                while (prevIdx != target && normalizeInitialChar(fim.GetItem(prevIdx).GetFileName()) == b)
+                while (prevIdx != target && getBucket(prevIdx) == b)
                 {
                     target = prevIdx;
                     if (target == 0)
@@ -106,8 +118,7 @@ void RomBrowserView::JumpByLetter(int direction, FocusManager& focusManager)
     if (landed >= 0 && landed < count)
     {
         char toastBuf[24];
-        mini_snprintf(toastBuf, sizeof(toastBuf), "Jump: %c",
-            normalizeInitialChar(fim.GetItem(landed).GetFileName()));
+        mini_snprintf(toastBuf, sizeof(toastBuf), "Jump: %c", getBucket(landed));
         _viewModel->GetRomBrowserController()->ShowToast(toastBuf);
     }
     gUiSoundService.Play(UiSound::Confirm);

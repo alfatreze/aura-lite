@@ -5,7 +5,7 @@
 template <>
 bool Animator<int>::Update()
 {
-    if (++_frame >= _duration)
+    if (_duration == 0 || !_curve || ++_frame >= _duration)
     {
         _frame = _duration;
         _value = _to;
@@ -21,7 +21,7 @@ bool Animator<int>::Update()
 template <>
 bool Animator<fix32<12>>::Update()
 {
-    if (++_frame >= _duration)
+    if (_duration == 0 || !_curve || ++_frame >= _duration)
     {
         _frame = _duration;
         _value = _to;

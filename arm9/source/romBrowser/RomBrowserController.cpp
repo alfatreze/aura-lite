@@ -73,8 +73,13 @@ void RomBrowserController::LaunchFile(const FileInfo& fileInfo)
         SaveSettingsAsync();
 
         auto state = _stateMachine.GetCurrentState();
-        if (state == RomBrowserState::Browser || state == RomBrowserState::Search ||
-            state == RomBrowserState::GameInfo || state == RomBrowserState::DisplaySettings)
+        if (state == RomBrowserState::GameInfo)
+        {
+            _pendingPostCloseTrigger = RomBrowserStateTrigger::ChangeDisplayMode;
+            _stateMachine.Fire(RomBrowserStateTrigger::HideGameInfo);
+        }
+        else if (state == RomBrowserState::Browser || state == RomBrowserState::Search ||
+            state == RomBrowserState::DisplaySettings)
         {
             _stateMachine.Fire(RomBrowserStateTrigger::ChangeDisplayMode);
         }
@@ -112,6 +117,7 @@ void RomBrowserController::ShowDisplaySettings()
     if (_appSettingsService->GetAppSettings().kioskMode)
     {
         gUiSoundService.Play(UiSound::Cancel);
+        ShowToast("Locked: L+R+START");
         return;
     }
     _stateMachine.Fire(RomBrowserStateTrigger::ShowDisplaySettings);
@@ -142,6 +148,7 @@ void RomBrowserController::GotoSettingsScreen()
     if (_appSettingsService->GetAppSettings().kioskMode)
     {
         gUiSoundService.Play(UiSound::Cancel);
+        ShowToast("Locked: L+R+START");
         return;
     }
     _stateMachine.Fire(RomBrowserStateTrigger::GotoSettingsScreen);
@@ -186,7 +193,10 @@ void RomBrowserController::CycleLayout()
             layoutToast = "Layout: Banner List";
             break;
     }
-    _appSettingsService->GetAppSettings().romBrowserDisplaySettings = settings;
+    {
+        AppSettingsGuard lock(_appSettingsService);
+        _appSettingsService->GetAppSettings().romBrowserDisplaySettings = settings;
+    }
     SaveSettingsAsync();
     gUiSoundService.Play(UiSound::Confirm);
     ShowToast(layoutToast);
@@ -332,10 +342,18 @@ void RomBrowserController::ToggleFavorite(const FileInfo& fileInfo)
     ShowToast(removed ? "Removed Favorite" : (added ? "Added to Favorites" : "Favorites Full"));
     SaveSettingsAsync();
 
-    if (_viewMode == RomBrowserViewMode::Favorites && _stateMachine.GetCurrentState() == RomBrowserState::Browser)
+    if (_viewMode == RomBrowserViewMode::Favorites)
     {
-        _pendingViewMode = RomBrowserViewMode::Favorites;
-        _stateMachine.Fire(RomBrowserStateTrigger::Navigate);
+        if (_stateMachine.GetCurrentState() == RomBrowserState::GameInfo)
+        {
+            _pendingViewMode = RomBrowserViewMode::Favorites;
+            _pendingPostCloseTrigger = RomBrowserStateTrigger::Navigate;
+        }
+        else if (_stateMachine.GetCurrentState() == RomBrowserState::Browser)
+        {
+            _pendingViewMode = RomBrowserViewMode::Favorites;
+            _stateMachine.Fire(RomBrowserStateTrigger::Navigate);
+        }
     }
 }
 
@@ -343,6 +361,7 @@ u8 RomBrowserController::GetGameSaveSlot(const FileInfo& fileInfo) const
 {
     char fullPath[256];
     GetFullPathForFile(fileInfo, fullPath, sizeof(fullPath));
+    AppSettingsGuard lock(_appSettingsService);
     const auto* meta = _appSettingsService->GetAppSettings().FindGameMeta(fullPath);
     return meta ? meta->saveSlot : 0;
 }
@@ -360,7 +379,10 @@ u8 RomBrowserController::CycleGameSaveSlot(const FileInfo& fileInfo)
     }
     gUiSoundService.Play(UiSound::Confirm);
     char msg[24];
-    mini_snprintf(msg, sizeof(msg), "Save Slot %u", slot + 1);
+    if (slot == 0)
+        mini_snprintf(msg, sizeof(msg), "Save Slot: Default");
+    else
+        mini_snprintf(msg, sizeof(msg), "Save Slot %u", slot);
     ShowToast(msg);
     SaveSettingsAsync();
     return slot;
@@ -613,6 +635,7 @@ void RomBrowserController::HideFile(const FileInfo& fileInfo)
     if (_appSettingsService->GetAppSettings().kioskMode)
     {
         gUiSoundService.Play(UiSound::Cancel);
+        ShowToast("Locked: L+R+START");
         return;
     }
 
@@ -634,13 +657,60 @@ void RomBrowserController::HideFile(const FileInfo& fileInfo)
     gUiSoundService.Play(UiSound::Confirm);
     ShowToast("Hidden from List");
     SaveSettingsAsync();
-    _stateMachine.Fire(RomBrowserStateTrigger::ChangeDisplayMode);
+    if (_stateMachine.GetCurrentState() == RomBrowserState::GameInfo)
+    {
+        _pendingPostCloseTrigger = RomBrowserStateTrigger::ChangeDisplayMode;
+    }
+    else
+    {
+        _stateMachine.Fire(RomBrowserStateTrigger::ChangeDisplayMode);
+    }
+}
+
+void RomBrowserController::UnhideAll()
+{
+    if (_appSettingsService->GetAppSettings().kioskMode)
+    {
+        gUiSoundService.Play(UiSound::Cancel);
+        ShowToast("Locked: L+R+START");
+        return;
+    }
+
+    u32 cleared = 0;
+    {
+        AppSettingsGuard lock(_appSettingsService);
+        auto& hidden = _appSettingsService->GetAppSettings().hiddenPaths;
+        cleared = static_cast<u32>(hidden.size());
+        hidden.clear();
+    }
+    if (cleared > 0)
+    {
+        SaveSettingsAsync();
+        gUiSoundService.Play(UiSound::Confirm);
+        ShowToast("Restored Hidden Files");
+        _stateMachine.Fire(RomBrowserStateTrigger::ChangeDisplayMode);
+    }
+    else
+    {
+        ShowToast("No Hidden Files");
+    }
+}
+
+u32 RomBrowserController::GetHiddenCount() const
+{
+    AppSettingsGuard lock(_appSettingsService);
+    return static_cast<u32>(_appSettingsService->GetAppSettings().hiddenPaths.size());
 }
 
 bool RomBrowserController::DeleteFile(const FileInfo& fileInfo)
 {
-    if (_appSettingsService->GetAppSettings().kioskMode ||
-        fileInfo.IsReadOnly() ||
+    if (_appSettingsService->GetAppSettings().kioskMode)
+    {
+        gUiSoundService.Play(UiSound::Cancel);
+        ShowToast("Locked: L+R+START");
+        return false;
+    }
+    if (fileInfo.IsReadOnly() ||
         fileInfo.GetFileType()->GetClassification() == FileTypeClassification::Folder)
     {
         gUiSoundService.Play(UiSound::Cancel);
@@ -661,6 +731,14 @@ bool RomBrowserController::DeleteFile(const FileInfo& fileInfo)
         RemovePathFromList(settings.favorites, fullPath);
         RemovePathFromList(settings.recentFiles, fullPath);
         RemovePathFromList(settings.hiddenPaths, fullPath);
+        auto& gm = settings.gameMeta;
+        for (auto it = gm.begin(); it != gm.end();)
+        {
+            if (strcasecmp(it->path.GetString(), fullPath) == 0)
+                it = gm.erase(it);
+            else
+                ++it;
+        }
         if (strcasecmp(settings.lastUsedFilePath.GetString(), fullPath) == 0)
         {
             settings.lastUsedFilePath = "";
@@ -672,16 +750,24 @@ bool RomBrowserController::DeleteFile(const FileInfo& fileInfo)
     if (_viewMode == RomBrowserViewMode::Favorites)
     {
         _pendingViewMode = RomBrowserViewMode::Favorites;
-        _stateMachine.Fire(RomBrowserStateTrigger::Navigate);
     }
     else if (_viewMode == RomBrowserViewMode::Recent)
     {
         _pendingViewMode = RomBrowserViewMode::Recent;
-        _stateMachine.Fire(RomBrowserStateTrigger::Navigate);
     }
     else
     {
-        NavigateToPath(_lastFilesystemDir);
+        _pendingViewMode = RomBrowserViewMode::Filesystem;
+        StringUtil::Copy(_navigatePath, _lastFilesystemDir, sizeof(_navigatePath));
+    }
+
+    if (_stateMachine.GetCurrentState() == RomBrowserState::GameInfo)
+    {
+        _pendingPostCloseTrigger = RomBrowserStateTrigger::Navigate;
+    }
+    else
+    {
+        _stateMachine.Fire(RomBrowserStateTrigger::Navigate);
     }
     return true;
 }
@@ -750,7 +836,10 @@ bool RomBrowserController::TryQuickBootLastGame()
 void RomBrowserController::SetRomBrowserDisplaySettings(
     const RomBrowserDisplaySettings& romBrowserDisplaySettings)
 {
-    _appSettingsService->GetAppSettings().romBrowserDisplaySettings = romBrowserDisplaySettings;
+    {
+        AppSettingsGuard lock(_appSettingsService);
+        _appSettingsService->GetAppSettings().romBrowserDisplaySettings = romBrowserDisplaySettings;
+    }
     _saveSettingsPending = true;
     _stateMachine.Fire(RomBrowserStateTrigger::ChangeDisplayMode);
 }
@@ -767,6 +856,13 @@ void RomBrowserController::Update()
     if (_stateMachine.HasStateChanged())
     {
         HandleTrigger();
+    }
+    if (_pendingPostCloseTrigger != RomBrowserStateTrigger::None &&
+        _stateMachine.GetCurrentState() == RomBrowserState::Browser)
+    {
+        auto trig = _pendingPostCloseTrigger;
+        _pendingPostCloseTrigger = RomBrowserStateTrigger::None;
+        _stateMachine.Fire(trig);
     }
     switch (_stateMachine.GetCurrentState())
     {
@@ -792,14 +888,31 @@ void RomBrowserController::Update()
         }
         case RomBrowserState::LoadingFolder:
         {
-            if (_navigateTask.GetTask().IsCompletedSuccessfully())
+            const auto& task = _navigateTask.GetTask();
+            if (task.IsCompletedSuccessfully())
             {
                 _navigateTask.Dispose();
+                _stateMachine.Fire(RomBrowserStateTrigger::FolderLoadDone);
+            }
+            else if (task.IsCompleted())
+            {
+                _navigateTask.Dispose();
+                _newSdFolder = std::make_unique<SdFolder>(nullptr, 0);
+                ShowToast("Folder read failed");
                 _stateMachine.Fire(RomBrowserStateTrigger::FolderLoadDone);
             }
             break;
         }
         case RomBrowserState::Launching:
+        {
+            if (_launchFailedPending)
+            {
+                _launchFailedPending = false;
+                ShowToast("Launch failed");
+                _stateMachine.Fire(RomBrowserStateTrigger::Navigate);
+            }
+            break;
+        }
         default:
         {
             break;
@@ -871,11 +984,13 @@ void RomBrowserController::HandleNavigateTrigger()
         if (_pendingViewMode == RomBrowserViewMode::Favorites)
         {
             StringUtil::Copy(_currentFolderPath, "Favorites", sizeof(_currentFolderPath));
+            AppSettingsGuard lock(_appSettingsService);
             _newSdFolder = sdFolderFactory.CreateFromPathList(_appSettingsService->GetAppSettings().favorites);
         }
         else if (_pendingViewMode == RomBrowserViewMode::Recent)
         {
             StringUtil::Copy(_currentFolderPath, "Recent", sizeof(_currentFolderPath));
+            AppSettingsGuard lock(_appSettingsService);
             _newSdFolder = sdFolderFactory.CreateFromPathList(_appSettingsService->GetAppSettings().recentFiles);
         }
         else
@@ -889,16 +1004,41 @@ void RomBrowserController::HandleNavigateTrigger()
                 }
                 else if (!(fileInfo.fattrib & AM_DIR))
                 {
-                    _navigateFileName = strrchr(_navigatePath, '/') + 1;
-                    _navigateFileName[-1] = 0;
+                    char* slash = strrchr(_navigatePath, '/');
+                    if (slash)
+                    {
+                        _navigateFileName = slash + 1;
+                        if (slash == _navigatePath)
+                        {
+                            // Preserve root "/" while keeping _navigateFileName intact via separate buffer
+                            static TCHAR sRootFileBuf[256];
+                            StringUtil::Copy(sRootFileBuf, _navigateFileName, sizeof(sRootFileBuf));
+                            _navigateFileName = sRootFileBuf;
+                            StringUtil::Copy(_navigatePath, "/", sizeof(_navigatePath));
+                        }
+                        else
+                        {
+                            *slash = 0;
+                        }
+                    }
+                    else
+                    {
+                        static TCHAR sRelFileBuf[256];
+                        StringUtil::Copy(sRelFileBuf, _navigatePath, sizeof(sRelFileBuf));
+                        _navigateFileName = sRelFileBuf;
+                        StringUtil::Copy(_navigatePath, "/", sizeof(_navigatePath));
+                    }
                 }
             }
-            f_chdir(_navigatePath);
+            if (f_chdir(_navigatePath) != FR_OK)
+                f_chdir("/");
             f_getcwd(_currentFolderPath, sizeof(_currentFolderPath));
             if (_currentFolderPath[0] == 0)
                 StringUtil::Copy(_currentFolderPath, "/", sizeof(_currentFolderPath));
             StringUtil::Copy(_lastFilesystemDir, _currentFolderPath, sizeof(_lastFilesystemDir));
             _newSdFolder = sdFolderFactory.CreateFromPath(".");
+            if (!_newSdFolder)
+                _newSdFolder = std::make_unique<SdFolder>(nullptr, 0);
         }
         u64 endTick = gTickCounter.GetValue();
         LOG_DEBUG("Loading files in folder took: %d us\n", (u32)TickCounter::TicksToMicroSeconds(endTick - startTick));
@@ -945,8 +1085,8 @@ void RomBrowserController::HandleLaunchTrigger()
             }
         }
         UpdateLastUsedFilepath();
-        SetPicoLoaderParams();
         LoadCheats();
+        SetPicoLoaderParams();
         return TaskResult<void>::Completed();
     });
 }
@@ -1026,13 +1166,19 @@ void RomBrowserController::SetPicoLoaderParams() const
     else
     {
         LOG_FATAL("Failed to set launch parameters.\n");
+        const_cast<RomBrowserController*>(this)->_launchFailedPending = true;
     }
 }
 
 void RomBrowserController::LoadCheats() const
 {
-    const auto* meta = _appSettingsService->GetAppSettings().FindGameMeta(_navigatePath);
-    if (meta && !meta->cheatsEnabled)
+    bool cheatsDisabled = false;
+    {
+        AppSettingsGuard lock(_appSettingsService);
+        const auto* meta = _appSettingsService->GetAppSettings().FindGameMeta(_navigatePath);
+        cheatsDisabled = (meta && !meta->cheatsEnabled);
+    }
+    if (cheatsDisabled)
     {
         pload_setCheatData(nullptr);
         return;

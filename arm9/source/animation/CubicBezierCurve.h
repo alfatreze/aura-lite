@@ -31,18 +31,26 @@ public:
     [[gnu::noinline]]
     fix32<26> Compute(fix32<26> t) const override
     {
+        if (t <= 0)
+            return 0;
+        if (t >= 1)
+            return 1;
+
         fx start = 0.0;
         fx end = 1.0;
-        while (true)
+        for (int iter = 0; iter < 24; iter++)
         {
             const fx midpoint = (start + end) >> 1;
             const fix32<26> estimate = SampleCurve(_ax, _bx, _cx, midpoint);
-            if ((t - estimate).Abs() < 0.001)
+            if ((t - estimate).Abs() < 0.001
+                || midpoint.GetRawValue() == start.GetRawValue()
+                || midpoint.GetRawValue() == end.GetRawValue())
                 return SampleCurve(_ay, _by, _cy, midpoint);
             if (estimate < t)
                 start = midpoint;
             else
                 end = midpoint;
         }
+        return SampleCurve(_ay, _by, _cy, (start + end) >> 1);
     }
 };

@@ -32,7 +32,7 @@ void MaterialBannerListItemView::Draw(GraphicsContext& graphicsContext)
         return;
 
     auto backColor = _materialColorScheme->inverseOnSurface;
-    auto frontColor = _isFocused
+    auto frontColor = (_isFocused || _inputHandler.IsPenDown())
         ? _materialColorScheme->mainIconBg
         : _materialColorScheme->surfaceBright;
     u16 bgPltt[16];

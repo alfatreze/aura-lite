@@ -6,12 +6,12 @@ class Animator
 {
 public:
     constexpr Animator()
-        : _from(), _to(), _value(), _duration(0), _frame(0), _curve(nullptr) { }
+        : _from(), _to(), _value(), _duration(0), _invDuration(0), _frame(0), _curve(nullptr) { }
 
     /// @brief Constructs an Animator with the given initialValue.
     /// @param initialValue The initial value for the animator.
     constexpr Animator(const T& initialValue)
-        : _from(initialValue), _to(initialValue), _value(initialValue), _duration(0), _frame(0), _curve(nullptr) { }
+        : _from(initialValue), _to(initialValue), _value(initialValue), _duration(0), _invDuration(0), _frame(0), _curve(nullptr) { }
 
     /// @brief Constructs an Animator that animates from from to to with the given duration and curve.
     /// @param from The start value.
@@ -19,7 +19,9 @@ public:
     /// @param duration The duration of the animation.
     /// @param curve The curve to use for the animation.
     constexpr Animator(const T& from, const T& to, u32 duration, const Curve* curve)
-        : _from(from), _to(to), _value(_from), _duration(duration), _invDuration(fix32<26>(1) / duration), _frame(0), _curve(curve) { }
+        : _from(from), _to(duration == 0 ? to : to), _value(duration == 0 ? to : from), _duration(duration)
+        , _invDuration(duration > 0 ? (fix32<26>(1) / duration) : fix32<26>(0))
+        , _frame(0), _curve(curve) { }
 
     bool Update();
 

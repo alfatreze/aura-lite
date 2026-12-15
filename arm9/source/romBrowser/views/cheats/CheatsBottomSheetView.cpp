@@ -12,6 +12,7 @@
 #include "checkboxUnchecked.h"
 #include "cheatSelector.h"
 #include "gui/DescendingStackVramManager.h"
+#include "bgm/UiSoundService.h"
 #include "CheatsBottomSheetView.h"
 
 #define TITLE_LABEL_X               20
@@ -99,6 +100,21 @@ void CheatsBottomSheetView::Update()
     else if (_upButton->GetParent() != nullptr && !_viewModel->IsInSubCategory())
     {
         RemoveChild(_upButton.GetPointer());
+    }
+
+    if (_confirmClearFrames > 0)
+    {
+        if (--_confirmClearFrames == 0)
+            UpdateDescriptionText();
+    }
+
+    if (_viewModel->GetState() == CheatsViewModel::State::Loading)
+    {
+        _secondaryLabel->SetText(u"Loading cheats...");
+    }
+    else if (_viewModel->GetState() == CheatsViewModel::State::NoCheats)
+    {
+        _secondaryLabel->SetText(u"No cheats found.");
     }
 
     _titleLabel->SetPosition(TITLE_LABEL_X, _position.y + TITLE_LABEL_Y);
@@ -205,7 +221,8 @@ void CheatsBottomSheetView::Draw(GraphicsContext& graphicsContext)
         _titleLabel->SetForegroundColor(_materialColorScheme->onSurface);
         _titleLabel->Draw(graphicsContext);
 
-        if (_viewModel->GetState() == CheatsViewModel::State::NoCheats ||
+        if (_viewModel->GetState() == CheatsViewModel::State::Loading ||
+            _viewModel->GetState() == CheatsViewModel::State::NoCheats ||
             _viewModel->IsInSubCategory())
         {
             _secondaryLabel->SetBackgroundColor(backColor);
@@ -259,7 +276,19 @@ bool CheatsBottomSheetView::HandleInput(const InputProvider& inputProvider, Focu
     }
     else if (inputProvider.Triggered(InputKey::X))
     {
-        _viewModel->DisableAllCheats();
+        if (_confirmClearFrames == 0)
+        {
+            _confirmClearFrames = 150;
+            _descriptionLabel->SetText(u"Press X again to disable all cheats");
+            gUiSoundService.Play(UiSound::ScrollTick);
+        }
+        else
+        {
+            _confirmClearFrames = 0;
+            _viewModel->DisableAllCheats();
+            gUiSoundService.Play(UiSound::Confirm);
+            UpdateDescriptionText();
+        }
         return true;
     }
     return false;

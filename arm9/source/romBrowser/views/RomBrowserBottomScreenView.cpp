@@ -119,9 +119,15 @@ bool RomBrowserBottomScreenView::HandleInput(const InputProvider& inputProvider,
     const bool lHeld = inputProvider.Current(InputKey::L);
     const bool rHeld = inputProvider.Current(InputKey::R);
 
+    if (lHeld && rHeld)
+    {
+        _bothShouldersHeld = true;
+    }
+
     // L + R + START toggles Kiosk Lock even while locked
     if (lHeld && rHeld && inputProvider.Triggered(InputKey::Start))
     {
+        _shoulderChordUsed = true;
         auto* controller = _viewModel->GetRomBrowserViewModel().IsValid()
             ? _viewModel->GetRomBrowserViewModel()->GetRomBrowserController()
             : nullptr;
@@ -130,7 +136,7 @@ bool RomBrowserBottomScreenView::HandleInput(const InputProvider& inputProvider,
             auto& settings = controller->GetMutableAppSettings();
             settings.kioskMode = !settings.kioskMode;
             controller->SaveSettingsAsync();
-            controller->ShowToast(settings.kioskMode ? "Kiosk Lock: ON" : "Kiosk Lock: OFF");
+            controller->ShowToast(settings.kioskMode ? "Kiosk ON (L+R+START)" : "Kiosk Lock: OFF");
             gUiSoundService.Play(UiSound::FavoriteToggle);
         }
         return true;
@@ -139,21 +145,8 @@ bool RomBrowserBottomScreenView::HandleInput(const InputProvider& inputProvider,
     // L + R + SELECT jumps directly to the DS Multi-Shell Switcher version picker
     if (lHeld && rHeld && inputProvider.Triggered(InputKey::Select))
     {
+        _shoulderChordUsed = true;
         _viewModel->LaunchMultiShellSwitcher();
-        return true;
-    }
-
-    // L + R switches to next BGM track
-    if (lHeld && rHeld && !inputProvider.Current(InputKey::Start | InputKey::Select) &&
-        inputProvider.Triggered(InputKey::L | InputKey::R))
-    {
-        if (_bgmService)
-        {
-            _bgmService->NextTrack();
-            if (_viewModel->GetRomBrowserViewModel().IsValid())
-                _viewModel->GetRomBrowserViewModel()->GetRomBrowserController()->ShowToast("BGM: Next Track");
-            gUiSoundService.Play(UiSound::Confirm);
-        }
         return true;
     }
 
@@ -161,16 +154,19 @@ bool RomBrowserBottomScreenView::HandleInput(const InputProvider& inputProvider,
     {
         if (inputProvider.Triggered(InputKey::DpadUp))
         {
+            _shoulderChordUsed = true;
             _viewModel->StepGridZoom(-1);
             return true;
         }
         if (inputProvider.Triggered(InputKey::DpadDown))
         {
+            _shoulderChordUsed = true;
             _viewModel->StepGridZoom(1);
             return true;
         }
         if (inputProvider.Triggered(InputKey::Y))
         {
+            _shoulderChordUsed = true;
             u8 maxLvl = 3;
             u8 curLvl = sys_cycleBacklightLevel(&maxLvl);
             if (_viewModel->GetRomBrowserViewModel().IsValid())
@@ -184,16 +180,19 @@ bool RomBrowserBottomScreenView::HandleInput(const InputProvider& inputProvider,
         }
         if (inputProvider.Triggered(InputKey::X))
         {
+            _shoulderChordUsed = true;
             _viewModel->OpenSelectedGameNotes();
             return true;
         }
         if (inputProvider.Triggered(InputKey::A))
         {
+            _shoulderChordUsed = true;
             _viewModel->OpenActivityLog();
             return true;
         }
         if (inputProvider.Triggered(InputKey::Select))
         {
+            _shoulderChordUsed = true;
             _viewModel->ShowSearch();
             return true;
         }
@@ -203,30 +202,72 @@ bool RomBrowserBottomScreenView::HandleInput(const InputProvider& inputProvider,
     {
         if (inputProvider.Triggered(InputKey::X))
         {
+            _shoulderChordUsed = true;
             if (_romBrowserView)
                 _romBrowserView->SelectRandomGame(focusManager);
             return true;
         }
         if (inputProvider.Triggered(InputKey::Y))
         {
+            _shoulderChordUsed = true;
             _viewModel->ShuffleThemeNow();
             return true;
         }
     }
 
-    // Single shoulder L / R performs A-Z Letter Jump
-    if (_romBrowserView)
+    // Fire shoulder-release actions only after chord opportunity ends
+    if (!lHeld && !rHeld)
     {
-        if (inputProvider.Triggered(InputKey::L) && !rHeld)
+        if (_bothShouldersHeld && !_shoulderChordUsed)
         {
-            _romBrowserView->JumpByLetter(-1, focusManager);
+            _bothShouldersHeld = false;
+            _shoulderChordUsed = false;
+            if (_bgmService)
+            {
+                _bgmService->NextTrack();
+                if (_viewModel->GetRomBrowserViewModel().IsValid())
+                    _viewModel->GetRomBrowserViewModel()->GetRomBrowserController()->ShowToast("BGM: Next Track");
+                gUiSoundService.Play(UiSound::Confirm);
+            }
             return true;
         }
-        if (inputProvider.Triggered(InputKey::R) && !lHeld)
+
+        if (_romBrowserView && !_shoulderChordUsed)
         {
-            _romBrowserView->JumpByLetter(1, focusManager);
-            return true;
+            if (inputProvider.Released(InputKey::L))
+            {
+                _bothShouldersHeld = false;
+                _romBrowserView->JumpByLetter(-1, focusManager);
+                return true;
+            }
+            if (inputProvider.Released(InputKey::R))
+            {
+                _bothShouldersHeld = false;
+                _romBrowserView->JumpByLetter(1, focusManager);
+                return true;
+            }
         }
+        _shoulderChordUsed = false;
+        _bothShouldersHeld = false;
+    }
+    else if ((inputProvider.Released(InputKey::L) || inputProvider.Released(InputKey::R)) &&
+             _bothShouldersHeld && !_shoulderChordUsed)
+    {
+        _shoulderChordUsed = true;
+        _bothShouldersHeld = false;
+        if (_bgmService)
+        {
+            _bgmService->NextTrack();
+            if (_viewModel->GetRomBrowserViewModel().IsValid())
+                _viewModel->GetRomBrowserViewModel()->GetRomBrowserController()->ShowToast("BGM: Next Track");
+            gUiSoundService.Play(UiSound::Confirm);
+        }
+        return true;
+    }
+
+    if (lHeld || rHeld)
+    {
+        return true;
     }
 
     if (inputProvider.Triggered(InputKey::B))

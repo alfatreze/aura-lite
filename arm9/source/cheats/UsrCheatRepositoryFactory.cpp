@@ -10,7 +10,17 @@ std::unique_ptr<UsrCheatRepository> UsrCheatRepositoryFactory::FromUsrCheatDat(c
     auto file = std::make_unique<File>();
     if (file->Open(usrCheatDatPath, FA_READ | FA_WRITE) != FR_OK)
     {
-        LOG_ERROR("Failed to open %s\n", usrCheatDatPath);
+        if (file->Open(usrCheatDatPath, FA_READ) != FR_OK)
+        {
+            LOG_ERROR("Failed to open %s\n", usrCheatDatPath);
+            return nullptr;
+        }
+    }
+
+    u32 fileSize = file->GetSize();
+    if (fileSize < 0x100 + sizeof(usr_cheat_index_entry_t))
+    {
+        LOG_ERROR("Usr cheat file too small\n");
         return nullptr;
     }
 
@@ -44,6 +54,11 @@ std::unique_ptr<UsrCheatRepository> UsrCheatRepositoryFactory::FromUsrCheatDat(c
     u32 numberOfIndices = 0;
     if (firstEntry.offset != 0)
     {
+        if (firstEntry.offset < 0x100 + sizeof(usr_cheat_index_entry_t) || firstEntry.offset > fileSize)
+        {
+            LOG_ERROR("Invalid usr cheat first index offset\n");
+            return nullptr;
+        }
         numberOfIndices = (firstEntry.offset - 0x100 - sizeof(usr_cheat_index_entry_t)) / sizeof(usr_cheat_index_entry_t);
     }
 
@@ -54,7 +69,7 @@ std::unique_ptr<UsrCheatRepository> UsrCheatRepositoryFactory::FromUsrCheatDat(c
     }
 
     auto indices = std::make_unique_for_overwrite<usr_cheat_index_entry_t[]>(numberOfIndices);
-    if (!file->ReadExact(indices.get(), numberOfIndices * sizeof(usr_cheat_index_entry_t)))
+    if (numberOfIndices > 0 && !file->ReadExact(indices.get(), numberOfIndices * sizeof(usr_cheat_index_entry_t)))
     {
         LOG_ERROR("Failed to read first index\n");
         return nullptr;
@@ -65,10 +80,20 @@ std::unique_ptr<UsrCheatRepository> UsrCheatRepositoryFactory::FromUsrCheatDat(c
     {
         for (u32 i = 0; i < numberOfIndices - 1; i++)
         {
+            if (indices[i + 1].offset < indices[i].offset || indices[i + 1].offset > fileSize)
+            {
+                LOG_ERROR("Malformed usr cheat index offsets\n");
+                return nullptr;
+            }
             indices[i].padding = indices[i + 1].offset - indices[i].offset;
         }
 
-        indices[numberOfIndices - 1].padding = file->GetSize() - indices[numberOfIndices - 1].offset;
+        if (indices[numberOfIndices - 1].offset > fileSize)
+        {
+            LOG_ERROR("Malformed final usr cheat index offset\n");
+            return nullptr;
+        }
+        indices[numberOfIndices - 1].padding = fileSize - indices[numberOfIndices - 1].offset;
     }
 
     // sort by gameCode, then by headerCrc32

@@ -99,9 +99,6 @@ void KineticScroller::EndDrag()
             sum += _deltas[i];
 
         fix32<12> avgVel = fix32<12>(sum) / static_cast<int>(_deltaCount);
-        if (_staleFrames > 0)
-            avgVel = avgVel * (3 - static_cast<int>(_staleFrames)) / 3;
-
         _velocity = avgVel.Clamp(fix32<12>(-MAX_VELOCITY_PX), fix32<12>(MAX_VELOCITY_PX));
     }
 
@@ -228,9 +225,7 @@ bool KineticScroller::Update()
 
 int KineticScroller::GetValue() const
 {
-    if (_position >= 0)
-        return (_position + fix32<12>(0.5)).Int();
-    return (_position - fix32<12>(0.5)).Int();
+    return (_position + fix32<12>(0.5)).Int();
 }
 
 int KineticScroller::GetTargetValue() const

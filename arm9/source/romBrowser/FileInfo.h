@@ -8,12 +8,14 @@ class InternalFileInfo;
 class FileInfo
 {
 public:
-    FileInfo() { }
+    FileInfo() = default;
     FileInfo(const FileInfo& fileInfo);
+    FileInfo(FileInfo&&) noexcept = default;
     FileInfo(const TCHAR* fileName, const FileType* type, const FastFileRef& fastFileRef, u8 attributes,
-        const TCHAR* fullPath = nullptr);
+        const TCHAR* fullPath = nullptr, u16 fdate = 0, u16 ftime = 0);
 
-    FileInfo &operator=(FileInfo&& rhs)
+    FileInfo& operator=(const FileInfo&) = delete;
+    FileInfo& operator=(FileInfo&& rhs) noexcept
     {
         if (this != &rhs)
         {
@@ -22,15 +24,18 @@ public:
             _type = rhs._type;
             _fastFileRef = rhs._fastFileRef;
             _attributes = rhs._attributes;
+            _modifiedDate = rhs._modifiedDate;
+            _modifiedTime = rhs._modifiedTime;
         }
 
         return *this;
     }
 
-    const TCHAR* GetFileName() const { return _name.get(); }
+    const TCHAR* GetFileName() const { return _name ? _name.get() : ""; }
     const TCHAR* GetFullPath() const { return _fullPath.get(); }
     const FileType* GetFileType() const { return _type; }
     u32 GetFileSize() const { return _fastFileRef.GetFileSize(); }
+    u32 GetModifiedStamp() const { return (static_cast<u32>(_modifiedDate) << 16) | _modifiedTime; }
 
     InternalFileInfo* CreateInternalFileInfo() const
     {
@@ -46,7 +51,9 @@ public:
 private:
     std::unique_ptr<TCHAR[]> _name;
     std::unique_ptr<TCHAR[]> _fullPath;
-    const FileType* _type;
-    FastFileRef _fastFileRef;
-    u8 _attributes;
+    const FileType* _type = nullptr;
+    FastFileRef _fastFileRef{};
+    u8 _attributes = 0;
+    u16 _modifiedDate = 0;
+    u16 _modifiedTime = 0;
 };

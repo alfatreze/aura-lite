@@ -58,7 +58,13 @@ namespace
             mini_snprintf(outPath, maxLen, "/%s", file->GetFileName());
             return;
         }
-        mini_snprintf(outPath, maxLen, "%s/%s", folderPath, file->GetFileName());
+        u32 folderLen = strlen(folderPath);
+        while (folderLen > 1 && folderPath[folderLen - 1] == '/')
+            folderLen--;
+        if (folderLen == 1 && folderPath[0] == '/')
+            mini_snprintf(outPath, maxLen, "/%s", file->GetFileName());
+        else
+            mini_snprintf(outPath, maxLen, "%.*s/%s", static_cast<int>(folderLen), folderPath, file->GetFileName());
     }
 
     bool isUserHidden(const FileInfo* file, const SdFolderFilterSortParams& params)
@@ -179,14 +185,29 @@ std::unique_ptr<const FileInfo*[]> SdFolder::FilterAndSort(
                     }
                     switch (sortType)
                     {
+                        case SdFolderSortType::LastModified:
+                        {
+                            u32 aStamp = a->GetModifiedStamp();
+                            u32 bStamp = b->GetModifiedStamp();
+                            if (aStamp != bStamp)
+                            {
+                                result = sortDirection == SdFolderSortDirection::Ascending
+                                    ? (aStamp < bStamp)
+                                    : (aStamp > bStamp);
+                                return result;
+                            }
+                            return sortDirection == SdFolderSortDirection::Ascending
+                                ? CompareName(a, b)
+                                : CompareName(b, a);
+                        }
                         case SdFolderSortType::Name:
                         default:
                         {
-                            result = CompareName(a, b);
-                            break;
+                            return sortDirection == SdFolderSortDirection::Ascending
+                                ? CompareName(a, b)
+                                : CompareName(b, a);
                         }
                     }
-                    return sortDirection == SdFolderSortDirection::Ascending ? result : !result;
                 });
         }
     }

@@ -64,6 +64,8 @@ private:
     VBlankTextureLoader* _vblankTextureLoader;
     IBgmService* _bgmService = nullptr;
     FocusManager* _lastFocusManager = nullptr;
+    bool _shoulderChordUsed = false;
+    bool _bothShouldersHeld = false;
 
     RomBrowserBottomScreenView(
         RomBrowserBottomScreenViewModel* viewModel,

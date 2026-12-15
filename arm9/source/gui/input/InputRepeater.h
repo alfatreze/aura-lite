@@ -26,6 +26,7 @@ private:
     State _state;
     u16 _frameCounter;
     InputKey _repeatMask;
+    InputKey _prevRepeatHeldKeys = InputKey::None;
     u16 _firstRepeatDelayFrames;
     u16 _nextRepeatDelayFrames;
 };

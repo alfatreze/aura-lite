@@ -57,6 +57,8 @@ public:
     bool LaunchMultiShellSwitcher() override;
     void HideFile(const FileInfo& fileInfo) override;
     bool DeleteFile(const FileInfo& fileInfo) override;
+    void UnhideAll() override;
+    u32 GetHiddenCount() const override;
     void SetSearchQuery(const char* query) override;
     const char* GetSearchQuery() const override { return _searchQuery; }
 
@@ -108,8 +110,8 @@ private:
     SharedPtr<RomBrowserViewModel> _romBrowserViewModel;
     std::unique_ptr<SdFolder> _newSdFolder;
     RomBrowserStateMachine _stateMachine;
-    TCHAR _navigatePath[256];
-    TCHAR* _navigateFileName;
+    TCHAR _navigatePath[256] = "";
+    TCHAR* _navigateFileName = nullptr;
     TCHAR _currentFolderPath[256] = "/";
     TCHAR _lastFilesystemDir[256] = "/";
     char _searchQuery[40] = "";
@@ -121,6 +123,8 @@ private:
     QueueTask<void> _navigateTask;
     bool _saveSettingsPending = false;
     bool _themeUpdatePending = false;
+    bool _launchFailedPending = false;
+    RomBrowserStateTrigger _pendingPostCloseTrigger = RomBrowserStateTrigger::None;
     std::unique_ptr<CoverRepository> _coverRepository;
     std::unique_ptr<IconRepository> _iconRepository;
     std::unique_ptr<BannerRepository> _bannerRepository;

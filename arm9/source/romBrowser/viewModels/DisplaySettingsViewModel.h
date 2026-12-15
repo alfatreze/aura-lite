@@ -148,7 +148,7 @@ public:
         auto& s = _romBrowserController->GetMutableAppSettings();
         s.kioskMode = !s.kioskMode;
         _romBrowserController->SaveSettingsAsync();
-        _romBrowserController->ShowToast(s.kioskMode ? "Kiosk Lock: ON" : "Kiosk Lock: OFF");
+        _romBrowserController->ShowToast(s.kioskMode ? "Kiosk ON (L+R+START)" : "Kiosk Lock: OFF");
         gUiSoundService.Play(UiSound::FavoriteToggle);
         if (s.kioskMode)
         {

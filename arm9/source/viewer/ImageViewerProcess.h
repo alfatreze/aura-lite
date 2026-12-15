@@ -7,18 +7,30 @@
 #include "gui/input/SampledInputProvider.h"
 #include "gui/input/TouchInputSource.h"
 #include "services/process/IProcess.h"
+#include "services/settings/IAppSettingsService.h"
 
 /// @brief Built-in .bmp image viewer with Top-Screen fit preview and
 ///        Bottom-Screen interactive stylus pan + Fit / 1x / 2x zoom + L/R folder stepping.
 class alignas(32) ImageViewerProcess : public IProcess
 {
 public:
-    ImageViewerProcess();
+    explicit ImageViewerProcess(IAppSettingsService& appSettingsService);
 
     void Run() override;
     void Exit() override;
 
 private:
+    struct Palette
+    {
+        u16 bg;
+        u16 bar;
+        u16 text;
+        u16 accent;
+        u16 muted;
+    };
+
+    IAppSettingsService& _appSettingsService;
+    Palette _pal{};
     PadInputSource _keyInputSource;
     TouchInputSource _touchInputSource;
     SampledInputProvider _inputProvider;
@@ -41,6 +53,9 @@ private:
     int _panX = 0;
     int _panY = 0;
     bool _penDown = false;
+    bool _dragged = false;
+    int _penDownX = 0;
+    int _penDownY = 0;
     int _lastTouchX = 0;
     int _lastTouchY = 0;
     bool _dirty = true;

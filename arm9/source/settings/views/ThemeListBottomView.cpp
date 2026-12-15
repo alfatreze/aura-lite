@@ -1,5 +1,8 @@
 #include "common.h"
+#include <string.h>
 #include "gui/input/InputProvider.h"
+#include "settings/ISettingsController.h"
+#include "themes/ThemeRepository.h"
 #include "ThemeListBottomView.h"
 
 ThemeListBottomView::ThemeListBottomView(SharedPtr<ThemeListViewModel> viewModel, const MaterialColorScheme* materialColorScheme,
@@ -21,7 +24,26 @@ void ThemeListBottomView::InitVram(const VramContext& vramContext)
 {
     _appBarView->InitVram(vramContext);
     _themeAdapter->InitVram(vramContext); // first initialize the shared vram for the items
-    _recyclerView->SetAdapter(_themeAdapter, 0); // set the adapter of the recycler
+
+    int initialIdx = 0;
+    auto* ctrl = _viewModel->GetSettingsController();
+    const char* activeTheme = ctrl->GetCurrentThemeFolderName();
+    const auto& repo = ctrl->GetThemeRepository();
+    if (activeTheme && activeTheme[0] != 0)
+    {
+        u32 n = repo.GetThemeCount();
+        for (u32 i = 0; i < n; ++i)
+        {
+            auto info = repo.LoadThemeInfo(i);
+            if (info && strcasecmp(info->GetFolderName(), activeTheme) == 0)
+            {
+                initialIdx = static_cast<int>(i);
+                break;
+            }
+        }
+    }
+
+    _recyclerView->SetAdapter(_themeAdapter, initialIdx); // set the adapter of the recycler
     _recyclerView->InitVram(vramContext); // init the vram for the recycler and its items
 }
 

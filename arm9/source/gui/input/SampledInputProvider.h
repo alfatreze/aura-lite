@@ -16,9 +16,14 @@ public:
     /// @brief Samples the input source.
     void Sample()
     {
+        u8 nextWrite = (_inputBufferWritePtr + 1) & 3;
+        if (nextWrite == _inputBufferReadPtr)
+        {
+            _inputBufferReadPtr = (_inputBufferReadPtr + 1) & 3;
+        }
         _keyInputBuffer[_inputBufferWritePtr] = _keyInputSource->Sample();
         _touchInputSource->Sample(_touchInputBuffer[_inputBufferWritePtr]);
-        _inputBufferWritePtr = (_inputBufferWritePtr + 1) & 3;
+        _inputBufferWritePtr = nextWrite;
     }
 
     void Reset() override

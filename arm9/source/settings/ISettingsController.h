@@ -15,4 +15,5 @@ public:
     virtual ThemeInfoManager& GetThemeInfoManager() const = 0;
     virtual const ThemeRepository& GetThemeRepository() const = 0;
     virtual TaskQueueBase* GetIoTaskQueue() const = 0;
+    virtual const char* GetCurrentThemeFolderName() const = 0;
 };

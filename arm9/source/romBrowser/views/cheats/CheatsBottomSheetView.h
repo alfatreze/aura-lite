@@ -48,6 +48,7 @@ private:
     CheatListItemView::VramOffsets _vramOffsets;
     u32 _savedVramState = 0;
     const CheatEntry* _currentCheatCategory = nullptr;
+    u16 _confirmClearFrames = 0;
 
     CheatsBottomSheetView(SharedPtr<CheatsViewModel> viewModel,
         const MaterialColorScheme* materialColorScheme, const IFontRepository* fontRepository,

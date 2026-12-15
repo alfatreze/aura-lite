@@ -41,12 +41,15 @@ private:
     char _query[40] = "";
 
     SharedPtr<Label2DView> _queryLabel;
+    SharedPtr<Label2DView> _modeLabel;
     SharedPtr<Label2DView> _clearLabel;
     SharedPtr<Label2DView> _doneLabel;
+    SharedPtr<Label2DView> _hintLabel;
     std::array<SharedPtr<Label2DView>, KEY_COUNT> _keyLabels;
 
-    int _focusedKey = 0;
-    int _pressedKey = -1; // 0..27 = key, 100 = CLR, 101 = OK
+    int _focusedKey = 0; // 0..27 = key, 100 = CLR, 101 = OK, 102 = 123/ABC
+    int _pressedKey = -1;
+    bool _numericMode = false;
     u32 _keyCap21VramOffset = 0;
     u32 _keyCap32VramOffset = 0;
     int _lastQueryVersion = -1;
@@ -57,9 +60,11 @@ private:
         const IFontRepository* fontRepository);
 
     Rectangle GetKeyRect(int keyIdx) const;
+    Rectangle GetModeRect() const;
     Rectangle GetClearRect() const;
     Rectangle GetDoneRect() const;
     int HitTest(const Point& p) const;
     void ActivateKey(int hitIdx);
+    void ToggleNumericMode();
     void UpdateQueryText();
 };

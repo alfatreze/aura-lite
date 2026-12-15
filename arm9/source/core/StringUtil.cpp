@@ -64,9 +64,14 @@ u32 StringUtil::Copy(char16_t* dst, const char* src, u32 dstLength)
     {
         for (; i < dstLength - 1; i++)
         {
-            char c0 = *src++;
+            u8 c0 = static_cast<u8>(*src++);
+            if (c0 == 0)
+            {
+                dst[i] = 0;
+                return i;
+            }
 
-            // decode UTF-8
+            // decode UTF-8 safely without reading past NUL terminator
             if ((c0 & 0x80) == 0)
             {
                 // 1 byte
@@ -75,26 +80,46 @@ u32 StringUtil::Copy(char16_t* dst, const char* src, u32 dstLength)
             else if ((c0 & 0xE0) == 0xC0)
             {
                 // 2 bytes
-                char c1 = *src++;
-                dst[i] = ((c0 & 0x1F) << 6) | (c1 & 0x3F);
+                u8 c1 = static_cast<u8>(*src);
+                if ((c1 & 0xC0) != 0x80)
+                {
+                    dst[i] = '?';
+                }
+                else
+                {
+                    src++;
+                    dst[i] = ((c0 & 0x1F) << 6) | (c1 & 0x3F);
+                }
             }
             else if ((c0 & 0xF0) == 0xE0)
             {
                 // 3 bytes
-                char c1 = *src++;
-                char c2 = *src++;
-                dst[i] = ((c0 & 0x0F) << 12) | ((c1 & 0x3F) << 6) | (c2 & 0x3F);
+                u8 c1 = static_cast<u8>(*src);
+                if ((c1 & 0xC0) != 0x80)
+                {
+                    dst[i] = '?';
+                }
+                else
+                {
+                    u8 c2 = static_cast<u8>(src[1]);
+                    if ((c2 & 0xC0) != 0x80)
+                    {
+                        src++;
+                        dst[i] = '?';
+                    }
+                    else
+                    {
+                        src += 2;
+                        dst[i] = ((c0 & 0x0F) << 12) | ((c1 & 0x3F) << 6) | (c2 & 0x3F);
+                    }
+                }
             }
             else
             {
-                // 4 bytes; not supported
-                src += 3;
+                // 4 bytes or stray continuation; advance safely while bytes remain continuation
+                while ((static_cast<u8>(*src) & 0xC0) == 0x80)
+                    src++;
                 dst[i] = '?'; // substitute with question mark
-            }
-
-            if (c0 == 0)
-            {
-                return i;
             }
         }
     }
@@ -126,11 +151,29 @@ u32 StringUtil::CleanRomDisplayName(char* dst, const char* fileName, u32 dstLeng
     }
 
     u32 len = strlen(start);
-    // Strip file extension if reasonable length (<= 5 chars)
+    // Strip file extension if plausible (2..5 alnum chars with at least one letter, e.g. .nds/.7z/.dsi)
     const char* dot = strrchr(start, '.');
-    if (dot && dot > start && strlen(dot) <= 6)
+    if (dot && dot > start && strlen(dot) >= 3 && strlen(dot) <= 6)
     {
-        len = static_cast<u32>(dot - start);
+        bool allAlnum = true;
+        bool hasAlpha = false;
+        for (const char* p = dot + 1; *p != 0; p++)
+        {
+            unsigned char ch = static_cast<unsigned char>(*p);
+            bool isAlpha = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+            bool isDigit = (ch >= '0' && ch <= '9');
+            if (!isAlpha && !isDigit)
+            {
+                allAlnum = false;
+                break;
+            }
+            if (isAlpha)
+                hasAlpha = true;
+        }
+        if (allAlnum && hasAlpha)
+        {
+            len = static_cast<u32>(dot - start);
+        }
     }
 
     // Trim trailing spaces and (...) / [...] tags as long as content remains

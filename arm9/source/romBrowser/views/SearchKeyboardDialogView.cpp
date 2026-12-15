@@ -45,26 +45,37 @@ namespace
     constexpr int ROW_Y[3] = { 48, 76, 104 };
     constexpr int HIT_CLEAR = 100;
     constexpr int HIT_DONE = 101;
+    constexpr int HIT_MODE = 102;
+    constexpr const char* NUM_ROW_LABELS[10] = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0" };
+    constexpr char NUM_ROW_CHARS[10] = { '1', '2', '3', '4', '5', '6', '7', '8', '9', '0' };
 }
 
 SearchKeyboardDialogView::SearchKeyboardDialogView(IRomBrowserController* controller,
     const MaterialColorScheme* materialColorScheme, const IFontRepository* fontRepository)
     : _controller(controller)
     , _materialColorScheme(materialColorScheme)
-    , _queryLabel(Label2DView::CreateShared(154, 16, 48, fontRepository->GetFont(FontType::Medium11)))
+    , _queryLabel(Label2DView::CreateShared(124, 16, 48, fontRepository->GetFont(FontType::Medium11)))
+    , _modeLabel(Label2DView::CreateShared(32, 16, 8, fontRepository->GetFont(FontType::Medium10)))
     , _clearLabel(Label2DView::CreateShared(36, 16, 12, fontRepository->GetFont(FontType::Medium10)))
     , _doneLabel(Label2DView::CreateShared(32, 16, 12, fontRepository->GetFont(FontType::Medium10)))
+    , _hintLabel(Label2DView::CreateShared(236, 12, 48, fontRepository->GetFont(FontType::Medium7_5)))
 {
     StringUtil::Copy(_query, controller ? controller->GetSearchQuery() : "", sizeof(_query));
     _queryLabel->SetEllipsisStyle(LabelView::EllipsisStyle::Ellipsis);
+    _modeLabel->SetHorizontalAlignment(Alignment::Center);
+    _modeLabel->SetText(u"123");
     _clearLabel->SetHorizontalAlignment(Alignment::Center);
     _clearLabel->SetText(u"CLR");
     _doneLabel->SetHorizontalAlignment(Alignment::Center);
     _doneLabel->SetText(u"OK");
+    _hintLabel->SetHorizontalAlignment(Alignment::Center);
+    _hintLabel->SetText(u"X:Del  Y:Clr  L/R:123  B/START:OK");
 
     AddChildTail(_queryLabel.GetPointer());
+    AddChildTail(_modeLabel.GetPointer());
     AddChildTail(_clearLabel.GetPointer());
     AddChildTail(_doneLabel.GetPointer());
+    AddChildTail(_hintLabel.GetPointer());
 
     for (int i = 0; i < KEY_COUNT; ++i)
     {
@@ -103,6 +114,11 @@ Rectangle SearchKeyboardDialogView::GetKeyRect(int keyIdx) const
     return Rectangle(_position.x + k.x, _position.y + ROW_Y[k.row] - 3, k.w, 22);
 }
 
+Rectangle SearchKeyboardDialogView::GetModeRect() const
+{
+    return Rectangle(_position.x + 138, _position.y + 14, 32, 22);
+}
+
 Rectangle SearchKeyboardDialogView::GetClearRect() const
 {
     return Rectangle(_position.x + 172, _position.y + 14, 38, 22);
@@ -115,6 +131,8 @@ Rectangle SearchKeyboardDialogView::GetDoneRect() const
 
 int SearchKeyboardDialogView::HitTest(const Point& p) const
 {
+    if (GetModeRect().Contains(p))
+        return HIT_MODE;
     if (GetClearRect().Contains(p))
         return HIT_CLEAR;
     if (GetDoneRect().Contains(p))
@@ -125,6 +143,17 @@ int SearchKeyboardDialogView::HitTest(const Point& p) const
             return i;
     }
     return -1;
+}
+
+void SearchKeyboardDialogView::ToggleNumericMode()
+{
+    _numericMode = !_numericMode;
+    _modeLabel->SetText(_numericMode ? "ABC" : "123");
+    for (int i = 0; i < 10; ++i)
+    {
+        _keyLabels[i]->SetText(_numericMode ? NUM_ROW_LABELS[i] : KEYS[i].label);
+    }
+    gUiSoundService.Play(UiSound::ScrollTick);
 }
 
 void SearchKeyboardDialogView::UpdateQueryText()
@@ -141,6 +170,11 @@ void SearchKeyboardDialogView::UpdateQueryText()
 
 void SearchKeyboardDialogView::ActivateKey(int hitIdx)
 {
+    if (hitIdx == HIT_MODE)
+    {
+        ToggleNumericMode();
+        return;
+    }
     u32 len = strlen(_query);
     if (hitIdx == HIT_CLEAR)
     {
@@ -162,7 +196,7 @@ void SearchKeyboardDialogView::ActivateKey(int hitIdx)
     if (hitIdx < 0 || hitIdx >= KEY_COUNT)
         return;
 
-    char ch = KEYS[hitIdx].ch;
+    char ch = (_numericMode && hitIdx < 10) ? NUM_ROW_CHARS[hitIdx] : KEYS[hitIdx].ch;
     if (ch == '\b')
     {
         if (len > 0)
@@ -189,8 +223,10 @@ void SearchKeyboardDialogView::Update()
 {
     BottomSheetView::Update();
     _queryLabel->SetPosition(_position.x + 12, _position.y + 17);
+    _modeLabel->SetPosition(_position.x + 138, _position.y + 17);
     _clearLabel->SetPosition(_position.x + 172, _position.y + 17);
     _doneLabel->SetPosition(_position.x + 212, _position.y + 17);
+    _hintLabel->SetPosition(_position.x + 10, _position.y + 138);
     for (int i = 0; i < KEY_COUNT; ++i)
     {
         const auto& k = KEYS[i];
@@ -214,11 +250,20 @@ void SearchKeyboardDialogView::Draw(GraphicsContext& graphicsContext)
     _queryLabel->SetBackgroundColor(sheetBg);
     _queryLabel->SetForegroundColor(_materialColorScheme->onSurface);
 
-    _clearLabel->SetBackgroundColor(_pressedKey == HIT_CLEAR ? hiBg : sheetBg);
-    _clearLabel->SetForegroundColor(_pressedKey == HIT_CLEAR ? _materialColorScheme->onSurface : _materialColorScheme->onSurfaceVariant);
+    bool modeActive = (_pressedKey == HIT_MODE || _focusedKey == HIT_MODE);
+    _modeLabel->SetBackgroundColor(modeActive ? hiBg : sheetBg);
+    _modeLabel->SetForegroundColor(modeActive ? _materialColorScheme->primary : _materialColorScheme->onSurfaceVariant);
 
-    _doneLabel->SetBackgroundColor(_pressedKey == HIT_DONE ? hiBg : sheetBg);
-    _doneLabel->SetForegroundColor(_materialColorScheme->primary);
+    bool clearActive = (_pressedKey == HIT_CLEAR || _focusedKey == HIT_CLEAR);
+    _clearLabel->SetBackgroundColor(clearActive ? hiBg : sheetBg);
+    _clearLabel->SetForegroundColor(clearActive ? _materialColorScheme->onSurface : _materialColorScheme->onSurfaceVariant);
+
+    bool doneActive = (_pressedKey == HIT_DONE || _focusedKey == HIT_DONE);
+    _doneLabel->SetBackgroundColor(doneActive ? hiBg : sheetBg);
+    _doneLabel->SetForegroundColor(doneActive ? _materialColorScheme->onSurface : _materialColorScheme->primary);
+
+    _hintLabel->SetBackgroundColor(sheetBg);
+    _hintLabel->SetForegroundColor(_materialColorScheme->onSurfaceVariant);
 
     for (int i = 0; i < KEY_COUNT; ++i)
     {
@@ -270,6 +315,11 @@ bool SearchKeyboardDialogView::HandleInput(const InputProvider& inputProvider, F
         ActivateKey(KEY_COUNT - 1); // DEL
         return true;
     }
+    if (inputProvider.Triggered(InputKey::L) || inputProvider.Triggered(InputKey::R))
+    {
+        ToggleNumericMode();
+        return true;
+    }
     if (inputProvider.Triggered(InputKey::A))
     {
         ActivateKey(_focusedKey);
@@ -283,6 +333,28 @@ SharedPtr<View> SearchKeyboardDialogView::MoveFocus(
 {
     (void)currentFocus;
     (void)source;
+    auto focusViewForKey = [this](int k) -> SharedPtr<View>
+    {
+        if (k == HIT_MODE) return _modeLabel;
+        if (k == HIT_CLEAR) return _clearLabel;
+        if (k == HIT_DONE) return _doneLabel;
+        return _keyLabels[k];
+    };
+
+    if (_focusedKey >= HIT_CLEAR)
+    {
+        if (direction == FocusMoveDirection::Left)
+            _focusedKey = (_focusedKey == HIT_MODE) ? HIT_DONE : ((_focusedKey == HIT_CLEAR) ? HIT_MODE : HIT_CLEAR);
+        else if (direction == FocusMoveDirection::Right)
+            _focusedKey = (_focusedKey == HIT_MODE) ? HIT_CLEAR : ((_focusedKey == HIT_CLEAR) ? HIT_DONE : HIT_MODE);
+        else if (direction == FocusMoveDirection::Down)
+            _focusedKey = (_focusedKey == HIT_MODE) ? 5 : ((_focusedKey == HIT_CLEAR) ? 7 : 9);
+        else if (direction == FocusMoveDirection::Up)
+            _focusedKey = (_focusedKey == HIT_MODE) ? 25 : ((_focusedKey == HIT_CLEAR) ? 26 : 27);
+        gUiSoundService.Play(UiSound::ScrollTick);
+        return focusViewForKey(_focusedKey);
+    }
+
     if (direction == FocusMoveDirection::Left)
     {
         _focusedKey = (_focusedKey + KEY_COUNT - 1) % KEY_COUNT;
@@ -293,8 +365,14 @@ SharedPtr<View> SearchKeyboardDialogView::MoveFocus(
     }
     else if (direction == FocusMoveDirection::Up || direction == FocusMoveDirection::Down)
     {
-        int dir = (direction == FocusMoveDirection::Up) ? -1 : 1;
         int curRow = KEYS[_focusedKey].row;
+        if (direction == FocusMoveDirection::Up && curRow == 0)
+        {
+            _focusedKey = (_focusedKey <= 6) ? HIT_MODE : ((_focusedKey <= 8) ? HIT_CLEAR : HIT_DONE);
+            gUiSoundService.Play(UiSound::ScrollTick);
+            return focusViewForKey(_focusedKey);
+        }
+        int dir = (direction == FocusMoveDirection::Up) ? -1 : 1;
         int targetRow = (curRow + dir + 3) % 3;
         int targetX = KEYS[_focusedKey].x;
         int bestIdx = _focusedKey;

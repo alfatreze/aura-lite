@@ -94,7 +94,43 @@ void TextViewerProcess::LoadTextFile(const char* path)
     u32 bytesRead = 0;
     if (size > 0 && file->Read(_textData.get(), size, bytesRead) == FR_OK)
     {
-        _textLength = bytesRead;
+        // Normalize common UTF-8 punctuation to clean ASCII in-place so walkthroughs/manuals read crisply
+        u32 out = 0;
+        u32 in = 0;
+        u8* p = reinterpret_cast<u8*>(_textData.get());
+        while (in < bytesRead)
+        {
+            u8 b0 = p[in];
+            if (b0 == 0xC2 && in + 1 < bytesRead)
+            {
+                u8 b1 = p[in + 1];
+                if (b1 == 0xA0) { p[out++] = ' '; in += 2; continue; }
+                if (b1 == 0xB7) { p[out++] = '*'; in += 2; continue; }
+            }
+            if (b0 == 0xE2 && in + 2 < bytesRead)
+            {
+                u8 b1 = p[in + 1];
+                u8 b2 = p[in + 2];
+                if (b1 == 0x80)
+                {
+                    if (b2 == 0x98 || b2 == 0x99) { p[out++] = '\''; in += 3; continue; }
+                    if (b2 == 0x9C || b2 == 0x9D) { p[out++] = '"'; in += 3; continue; }
+                    if (b2 == 0x93 || b2 == 0x94) { p[out++] = '-'; in += 3; continue; }
+                    if (b2 == 0xA2) { p[out++] = '*'; in += 3; continue; }
+                    if (b2 == 0xA6 && out + 3 <= bytesRead)
+                    {
+                        p[out++] = '.';
+                        if (out < in + 1) p[out++] = '.';
+                        if (out < in + 2) p[out++] = '.';
+                        in += 3;
+                        continue;
+                    }
+                }
+            }
+            p[out++] = static_cast<char>(b0);
+            in++;
+        }
+        _textLength = out;
     }
     _textData[_textLength] = 0;
     file->Close();
@@ -230,11 +266,15 @@ void TextViewerProcess::RenderFrame()
     int infoX = 250 - static_cast<int>(strlen(infoBuf)) * 6;
     BitmapCanvas::DrawText(_topBackBuf.get(), infoX, 4, infoBuf, -1, pal.accent);
 
-    // Bottom footer hint + progress strip
+    // Bottom footer hint + interactive touch pills (THEME, BACK)
     BitmapCanvas::FillRect(_bottomBackBuf.get(), 0, 192 - BOT_FOOTER_H, 256, BOT_FOOTER_H, pal.barBg);
     BitmapCanvas::FillRect(_bottomBackBuf.get(), 0, 192 - BOT_FOOTER_H, 256, 1, pal.muted);
     BitmapCanvas::DrawText(_bottomBackBuf.get(), 6, 192 - BOT_FOOTER_H + 4,
-        "Drag/Pad:Scroll  L/R:Page  X:Theme  B:Back", 41, pal.muted);
+        "Drag/Pad:Scroll  L/R:Page", 26, pal.muted);
+    BitmapCanvas::FillRect(_bottomBackBuf.get(), 170, 192 - BOT_FOOTER_H + 2, 38, BOT_FOOTER_H - 3, pal.accent);
+    BitmapCanvas::DrawText(_bottomBackBuf.get(), 174, 192 - BOT_FOOTER_H + 4, "THEME", 5, pal.barBg);
+    BitmapCanvas::FillRect(_bottomBackBuf.get(), 212, 192 - BOT_FOOTER_H + 2, 38, BOT_FOOTER_H - 3, pal.accent);
+    BitmapCanvas::DrawText(_bottomBackBuf.get(), 219, 192 - BOT_FOOTER_H + 4, "BACK", 4, pal.barBg);
 
     // Slim right-edge scroll indicator on bottom screen
     if (maxScroll > 0)
@@ -277,7 +317,7 @@ void TextViewerProcess::Run()
         maxScroll = GetMaxScrollPx();
         _scroller.SetBounds(0, maxScroll);
 
-        if (_inputRepeater.Triggered(InputKey::B))
+        if (_inputRepeater.Triggered(InputKey::B) || _inputRepeater.Triggered(InputKey::Start))
         {
             gUiSoundService.Play(UiSound::Cancel);
             Exit();
@@ -316,17 +356,44 @@ void TextViewerProcess::Run()
         if (_inputRepeater.Triggered(InputKey::Touch) && _inputRepeater.GetCurrentTouchPoint(touchPoint))
         {
             _penDown = true;
-            _scroller.BeginDrag(-touchPoint.y);
+            _dragged = false;
+            _penDownX = touchPoint.x;
+            _penDownY = touchPoint.y;
+            if (touchPoint.y < 192 - BOT_FOOTER_H)
+                _scroller.BeginDrag(-touchPoint.y);
         }
         else if (_inputRepeater.Released(InputKey::Touch))
         {
             if (_penDown)
-                _scroller.EndDrag();
+            {
+                if (_penDownY >= 192 - BOT_FOOTER_H && !_dragged)
+                {
+                    if (_penDownX >= 210)
+                    {
+                        gUiSoundService.Play(UiSound::Cancel);
+                        Exit();
+                        break;
+                    }
+                    else if (_penDownX >= 168 && _penDownX < 210)
+                    {
+                        _readerTheme = static_cast<u8>((_readerTheme + 1) % 3);
+                        gUiSoundService.Play(UiSound::ScrollTick);
+                    }
+                }
+                else
+                {
+                    _scroller.EndDrag();
+                }
+            }
             _penDown = false;
+            _dragged = false;
         }
         else if (_penDown && _inputRepeater.Current(InputKey::Touch) && _inputRepeater.GetCurrentTouchPoint(touchPoint))
         {
-            _scroller.UpdateDrag(-touchPoint.y);
+            if (std::abs(touchPoint.y - _penDownY) > 6 || std::abs(touchPoint.x - _penDownX) > 6)
+                _dragged = true;
+            if (_penDownY < 192 - BOT_FOOTER_H)
+                _scroller.UpdateDrag(-touchPoint.y);
         }
 
         _scroller.Update();

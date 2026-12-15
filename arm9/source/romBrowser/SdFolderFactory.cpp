@@ -16,11 +16,18 @@ std::unique_ptr<SdFolder> SdFolderFactory::CreateFromPath(const char* path) cons
     int count = 0;
     int bufferSize = 8;
     auto fileInfos = (FileInfo**)malloc(sizeof(FileInfo*) * bufferSize);
+    if (!fileInfos)
+        return nullptr;
     auto sdFileInfo = std::make_unique<FILINFO>();
     while (true)
     {
         if (directory.Read(sdFileInfo.get()) != FR_OK)
+        {
+            for (int i = 0; i < count; i++)
+                delete fileInfos[i];
+            free(fileInfos);
             return nullptr;
+        }
 
         if (sdFileInfo->fname[0] == 0)
             break;
@@ -28,13 +35,17 @@ std::unique_ptr<SdFolder> SdFolderFactory::CreateFromPath(const char* path) cons
         if (count >= bufferSize)
         {
             bufferSize *= 2;
-            fileInfos = (FileInfo**)realloc(fileInfos, sizeof(FileInfo*) * bufferSize);
+            auto grown = (FileInfo**)realloc(fileInfos, sizeof(FileInfo*) * bufferSize);
+            if (!grown)
+                break;
+            fileInfos = grown;
         }
         auto fileType = sdFileInfo->fattrib & AM_DIR
             ? &FolderFileType::sInstance
             : _fileTypeProvider->GetFileType(sdFileInfo->fname);
         fileInfos[count++] = new FileInfo(sdFileInfo->fname, fileType,
-            FastFileRef(directory.GetFatFsDirectory(), sdFileInfo.get()), sdFileInfo->fattrib);
+            FastFileRef(directory.GetFatFsDirectory(), sdFileInfo.get()), sdFileInfo->fattrib,
+            nullptr, sdFileInfo->fdate, sdFileInfo->ftime);
     }
 
     return std::make_unique<SdFolder>(fileInfos, count);
@@ -45,6 +56,8 @@ std::unique_ptr<SdFolder> SdFolderFactory::CreateFromPathList(const std::vector<
     int count = 0;
     int bufferSize = std::max(8, (int)paths.size());
     auto fileInfos = (FileInfo**)malloc(sizeof(FileInfo*) * bufferSize);
+    if (!fileInfos)
+        return nullptr;
     auto sdFileInfo = std::make_unique<FILINFO>();
 
     for (const auto& entry : paths)
@@ -84,12 +97,15 @@ std::unique_ptr<SdFolder> SdFolderFactory::CreateFromPathList(const std::vector<
                 if (count >= bufferSize)
                 {
                     bufferSize *= 2;
-                    fileInfos = (FileInfo**)realloc(fileInfos, sizeof(FileInfo*) * bufferSize);
+                    auto grown = (FileInfo**)realloc(fileInfos, sizeof(FileInfo*) * bufferSize);
+                    if (!grown)
+                        break;
+                    fileInfos = grown;
                 }
                 auto fileType = _fileTypeProvider->GetFileType(sdFileInfo->fname);
                 fileInfos[count++] = new FileInfo(sdFileInfo->fname, fileType,
                     FastFileRef(directory.GetFatFsDirectory(), sdFileInfo.get()),
-                    sdFileInfo->fattrib, fullPath);
+                    sdFileInfo->fattrib, fullPath, sdFileInfo->fdate, sdFileInfo->ftime);
                 break;
             }
         }

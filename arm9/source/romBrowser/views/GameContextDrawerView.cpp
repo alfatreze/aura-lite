@@ -177,63 +177,74 @@ GameContextDrawerView::GameContextDrawerView(
         }
     }
 
-    const char16_t* gameTitle = internalInfo ? internalInfo->GetGameTitle() : nullptr;
-    if (gameTitle && gameTitle[0] != 0)
-    {
-        u32 len = 0;
-        while (gameTitle[len] != 0 && gameTitle[len] != u'\n')
-            len++;
-        _titleLabel->SetText(gameTitle, len);
-    }
-    else
-    {
-        _titleLabel->SetText(_fileInfo.GetFileName());
-    }
-
-    _fileNameLabel->SetText(_fileInfo.GetFileName());
-
     bool isFolder = _fileInfo.GetFileType()->GetClassification() == FileTypeClassification::Folder;
     bool isNds = _fileInfo.GetFileType() == &NdsFileType::sInstance;
+    bool isWrapped = _romBrowserController->IsGameGiftWrapped(_fileInfo);
     bool kiosk = _romBrowserController->GetAppSettings().kioskMode;
 
-    char metaBuf[48];
-    if (isFolder)
+    if (isWrapped)
     {
-        mini_snprintf(metaBuf, sizeof(metaBuf), "FOLDER");
+        _titleLabel->SetText("Mystery Gift");
+        _fileNameLabel->SetText("Wrapped Title");
+        _metaLabel->SetText("Tap Unwrap to reveal!");
+        _icon = _fileInfo.GetFileType()->CreateFileIcon(_fileInfo.GetFileName(), _themeFileIconFactory);
     }
     else
     {
-        u32 size = _fileInfo.GetFileSize();
-        const char* gameCode = internalInfo ? internalInfo->GetGameCode() : nullptr;
-        char sizeBuf[20];
-        if (size >= 1024 * 1024)
+        const char16_t* gameTitle = internalInfo ? internalInfo->GetGameTitle() : nullptr;
+        if (gameTitle && gameTitle[0] != 0)
         {
-            u32 tenths = (u32)(((u64)size * 10) / (1024 * 1024));
-            mini_snprintf(sizeBuf, sizeof(sizeBuf), "%u.%u MB", tenths / 10, tenths % 10);
+            u32 len = 0;
+            while (gameTitle[len] != 0 && gameTitle[len] != u'\n')
+                len++;
+            _titleLabel->SetText(gameTitle, len);
         }
         else
         {
-            u32 kb = std::max((u32)1, size / 1024);
-            mini_snprintf(sizeBuf, sizeof(sizeBuf), "%u KB", kb);
+            _titleLabel->SetText(_fileInfo.GetFileName());
         }
 
-        if (gameCode && gameCode[0] != 0)
-            mini_snprintf(metaBuf, sizeof(metaBuf), "%.4s - %s", gameCode, sizeBuf);
+        _fileNameLabel->SetText(_fileInfo.GetFileName());
+
+        char metaBuf[48];
+        if (isFolder)
+        {
+            mini_snprintf(metaBuf, sizeof(metaBuf), "FOLDER");
+        }
         else
-            mini_snprintf(metaBuf, sizeof(metaBuf), "%s - %s", _fileInfo.GetFileType()->GetShortName(), sizeBuf);
-    }
-    _metaLabel->SetText(metaBuf);
+        {
+            u32 size = _fileInfo.GetFileSize();
+            const char* gameCode = internalInfo ? internalInfo->GetGameCode() : nullptr;
+            char sizeBuf[20];
+            if (size >= 1024 * 1024)
+            {
+                u32 tenths = (u32)(((u64)size * 10) / (1024 * 1024));
+                mini_snprintf(sizeBuf, sizeof(sizeBuf), "%u.%u MB", tenths / 10, tenths % 10);
+            }
+            else
+            {
+                u32 kb = std::max((u32)1, size / 1024);
+                mini_snprintf(sizeBuf, sizeof(sizeBuf), "%u KB", kb);
+            }
 
-    _icon = internalInfo ? internalInfo->CreateGameIcon() : nullptr;
-    if (!_icon)
-    {
-        _icon = _fileInfo.GetFileType()->CreateFileIcon(_fileInfo.GetFileName(), _themeFileIconFactory);
+            if (gameCode && gameCode[0] != 0)
+                mini_snprintf(metaBuf, sizeof(metaBuf), "%.4s - %s", gameCode, sizeBuf);
+            else
+                mini_snprintf(metaBuf, sizeof(metaBuf), "%s - %s", _fileInfo.GetFileType()->GetShortName(), sizeBuf);
+        }
+        _metaLabel->SetText(metaBuf);
+
+        _icon = internalInfo ? internalInfo->CreateGameIcon() : nullptr;
+        if (!_icon)
+        {
+            _icon = _fileInfo.GetFileType()->CreateFileIcon(_fileInfo.GetFileName(), _themeFileIconFactory);
+        }
     }
 
-    // 0. Launch / Open Folder
+    // 0. Launch / Open Folder / Unwrap Gift
     {
         auto row = ActionRowView::CreateShared(_materialColorScheme, fontRepository);
-        row->SetText(isFolder ? "Open Folder" : "Launch");
+        row->SetText(isFolder ? "Open Folder" : (isWrapped ? "Unwrap Gift" : "Launch"));
         row->SetAction([] (void* arg)
         {
             auto* self = static_cast<GameContextDrawerView*>(arg);
@@ -367,6 +378,7 @@ GameContextDrawerView::GameContextDrawerView(
 
     // 7. Hide from List (with X-alt Safe 2-Tap Delete when single remaining slot, or separate rows if room)
     if (!kiosk && _actionCount < MAX_ACTIONS)
+    if (!isFolder && !kiosk && _actionCount < MAX_ACTIONS)
     {
         bool canDelete = !isFolder && !_fileInfo.IsReadOnly();
         bool combineHideAndDelete = canDelete && (_actionCount == MAX_ACTIONS - 1);
@@ -407,6 +419,21 @@ GameContextDrawerView::GameContextDrawerView(
                 self->Close();
             }, this);
         }
+        AddChildTail(row.GetPointer());
+        _actionRows[_actionCount++] = std::move(row);
+    }
+
+    // Optional Unhide All row if user has hidden items and slot remains
+    if (!kiosk && _romBrowserController->GetHiddenCount() > 0 && _actionCount < MAX_ACTIONS)
+    {
+        auto row = ActionRowView::CreateShared(_materialColorScheme, fontRepository);
+        row->SetText("Unhide All Files");
+        row->SetAction([] (void* arg)
+        {
+            auto* self = static_cast<GameContextDrawerView*>(arg);
+            self->_romBrowserController->UnhideAll();
+            self->Close();
+        }, this);
         AddChildTail(row.GetPointer());
         _actionRows[_actionCount++] = std::move(row);
     }

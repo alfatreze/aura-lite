@@ -66,7 +66,7 @@ ROM		:= $(NAME).nds
 # Targets
 # -------
 
-.PHONY: all clean arm9 arm7 dldipatch sdimage checklibtwl
+.PHONY: all clean arm9 arm7 dldipatch sdimage checklibtwl test emu
 
 all: $(ROM)
 
@@ -115,3 +115,9 @@ dldipatch: $(ROM)
 	@echo "  DLDIPATCH $(ROM)"
 	$(V)$(BLOCKSDS)/tools/dldipatch/dldipatch patch \
 		$(BLOCKSDS)/sys/dldi_r4/r4tf.dldi $(ROM)
+
+test:
+	$(V)$(MAKE) -f tests/Makefile run --no-print-directory
+
+emu: $(ROM)
+	./tests/run_emulator.sh

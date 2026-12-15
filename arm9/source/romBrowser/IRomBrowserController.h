@@ -63,6 +63,8 @@ public:
     virtual bool LaunchMultiShellSwitcher() = 0;
     virtual void HideFile(const FileInfo& fileInfo) = 0;
     virtual bool DeleteFile(const FileInfo& fileInfo) = 0;
+    virtual void UnhideAll() = 0;
+    virtual u32 GetHiddenCount() const = 0;
     virtual void SetSearchQuery(const char* query) = 0;
     virtual const char* GetSearchQuery() const = 0;
 

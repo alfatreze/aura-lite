@@ -1,0 +1,46 @@
+CXX      := clang++
+CXXFLAGS := -std=c++20 -Wall -Wextra -Wno-unknown-pragmas -Wno-unused-parameter -Wno-deprecated-copy -Wno-shift-count-overflow -Wno-shift-count-negative -Wno-mismatched-tags -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -include tests/shims/common.h
+INCLUDES := -Itests/shims -Iarm9/source -Icommon
+
+SRCS := \
+	tests/test_main.cpp \
+	tests/test_kinetic_and_animation.cpp \
+	tests/test_input_pipeline.cpp \
+	tests/test_settings_and_metadata.cpp \
+	tests/test_folder_sort_search_clean.cpp \
+	tests/test_cheats.cpp \
+	tests/test_state_machine_and_themes.cpp \
+	tests/test_user_journeys.cpp \
+	tests/shims/host_fs.cpp \
+	tests/shims/host_stubs.cpp \
+	arm9/source/core/StringUtil.cpp \
+	arm9/source/animation/KineticScroller.cpp \
+	arm9/source/animation/Animator.cpp \
+	arm9/source/gui/input/SampledInputProvider.cpp \
+	arm9/source/gui/input/InputRepeater.cpp \
+	arm9/source/services/settings/JsonAppSettingsSerializer.thumb.cpp \
+	arm9/source/services/settings/JsonAppSettingsService.cpp \
+	arm9/source/romBrowser/FileInfo.cpp \
+	arm9/source/romBrowser/SdFolder.cpp \
+	arm9/source/romBrowser/SdFolderFactory.cpp \
+	arm9/source/romBrowser/RomBrowserStateMachine.cpp \
+	arm9/source/cheats/UsrCheatRepository.cpp \
+	arm9/source/cheats/UsrCheatRepositoryFactory.cpp \
+	arm9/source/cheats/PicoLoaderCheatDataFactory.cpp \
+	arm9/source/themes/ThemeRepository.cpp \
+	arm9/source/themes/ThemeInfoFactory.thumb.cpp
+
+TARGET := tests/build/sakura_tests
+
+.PHONY: run clean
+
+run: $(TARGET)
+	./$(TARGET)
+
+$(TARGET): $(SRCS) tests/shims/host_posix.cpp
+	@mkdir -p tests/build
+	$(CXX) -std=c++20 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -c tests/shims/host_posix.cpp -o tests/build/host_posix.o
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(SRCS) tests/build/host_posix.o -o $(TARGET)
+
+clean:
+	rm -rf tests/build

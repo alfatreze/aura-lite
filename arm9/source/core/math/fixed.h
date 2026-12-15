@@ -38,14 +38,19 @@ public:
     constexpr fixed(s64 value)
         : _value(value << FractionBits) { }
 
+    static constexpr T fixed_round(long double v)
+    {
+        return static_cast<T>(v >= 0.0L ? (v + 0.5L) : (v - 0.5L));
+    }
+
     constexpr fixed(float value)
-        : _value(std::round(value * (1 << FractionBits))) { }
+        : _value(fixed_round(static_cast<long double>(value) * (1 << FractionBits))) { }
 
     constexpr fixed(double value)
-        : _value(std::round(value * (1 << FractionBits))) { }
+        : _value(fixed_round(static_cast<long double>(value) * (1 << FractionBits))) { }
 
     constexpr fixed(long double value)
-        : _value(std::round(value * (1 << FractionBits))) { }
+        : _value(fixed_round(value * (1 << FractionBits))) { }
 
     constexpr T Int() const
     {

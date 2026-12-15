@@ -42,6 +42,9 @@ private:
     int _lastThemeIdx = -1;
     u8 _readerTheme = 0; // 0 = Twilight, 1 = Sepia, 2 = Daylight
     bool _penDown = false;
+    bool _dragged = false;
+    int _penDownX = 0;
+    int _penDownY = 0;
     volatile bool _exit = false;
 
     void LoadTextFile(const char* path);

@@ -211,10 +211,6 @@ void CarouselRecyclerView::HandlePenDown(const Point& touchPoint, FocusManager& 
         _penDownScrollOffset = _scrollAnimator.GetValue();
         _flickTracker.Reset();
 
-        if (_itemCount > 0)
-        {
-            _selectedItem->view->HandlePenDown(touchPoint, focusManager);
-        }
         for (u32 i = _viewPoolFreeCount; i < _viewPool.size(); i++)
         {
             auto bounds = _viewPool[i].view->GetBounds();
@@ -291,6 +287,11 @@ void CarouselRecyclerView::HandlePenMove(const Point& touchPoint, FocusManager& 
 
 void CarouselRecyclerView::HandlePenUp(const Point& lastTouchPoint, FocusManager& focusManager)
 {
+    if (!_penDown)
+    {
+        return;
+    }
+
     if (_hasScrollStarted && _itemCount > 0)
     {
         fix32<12> avgVx = _flickTracker.ComputeAverageVelocity();

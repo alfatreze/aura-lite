@@ -290,11 +290,13 @@ void ActivityLogProcess::RenderTopScreen()
         formatPackedDate(sel.firstPlayedDate, firstStr, sizeof(firstStr));
         formatPackedDate(sel.lastPlayedDate, lastStr, sizeof(lastStr));
 
-        char metaLine[44];
-        mini_snprintf(metaLine, sizeof(metaLine), "Plays:%ux  1st:%s  Last:%s",
+        char metaLine[48];
+        mini_snprintf(metaLine, sizeof(metaLine), "Plays:%u 1st:%s Last:%s",
             sel.playCount, firstStr, lastStr);
-        BitmapCanvas::DrawText(buf, 16, 164, metaLine, 36, _pal.muted);
+        BitmapCanvas::DrawText(buf, 16, 164, metaLine, 38, _pal.muted);
     }
+
+    BitmapCanvas::DrawText(buf, 8, 178, "Tap/Pad:Select L/R:Tab B/START:Exit", 39, _pal.muted);
 
     DC_FlushRange(buf, 256 * 192 * 2);
 }
@@ -492,19 +494,19 @@ void ActivityLogProcess::Run()
         }
         else if (_inputRepeater.Released(InputKey::Touch))
         {
-            if (_penDown && !_dragged && _inputRepeater.GetCurrentTouchPoint(pt))
+            if (_penDown && !_dragged && _penLastY >= BAR_H + 2 && count > 0)
             {
-                if (pt.y >= BAR_H + 2 && count > 0)
+                int row = (_penLastY - (BAR_H + 2)) / ROW_H;
+                int idx = _scrollRow + row;
+                if (row >= 0 && row < VISIBLE_ROWS && idx < count)
                 {
-                    int row = (pt.y - (BAR_H + 2)) / ROW_H;
-                    int idx = _scrollRow + row;
-                    if (row >= 0 && row < VISIBLE_ROWS && idx < count && idx != _selectedIdx)
+                    if (idx != _selectedIdx)
                     {
                         _selectedIdx = idx;
                         ClampSelectionAndScroll();
-                        gUiSoundService.Play(UiSound::ScrollTick);
                         redraw = true;
                     }
+                    gUiSoundService.Play(UiSound::ScrollTick);
                 }
             }
             _penDown = false;

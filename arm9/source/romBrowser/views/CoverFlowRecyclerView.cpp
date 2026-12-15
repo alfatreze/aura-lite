@@ -206,6 +206,11 @@ void CoverFlowRecyclerView::HandlePenMove(const Point& touchPoint, FocusManager&
 
 void CoverFlowRecyclerView::HandlePenUp(const Point& lastTouchPoint, FocusManager& focusManager)
 {
+    if (!_penDown)
+    {
+        return;
+    }
+
     if (_hasScrollStarted)
     {
         fix32<12> avgVx = _flickTracker.ComputeAverageVelocity();

@@ -488,15 +488,23 @@ void RecyclerView::HandlePenMove(const Point& touchPoint, FocusManager& focusMan
                 int curAxis = IsHorizontal() ? touchPoint.x : touchPoint.y;
                 _kineticScroller.BeginDrag(startAxis);
                 _kineticScroller.UpdateDrag(curAxis);
+                for (u32 i = _viewPoolFreeCount; i < _viewPoolTotalCount; i++)
+                {
+                    _viewPool[i].view->HandlePenUp(Point(-1, -1), focusManager);
+                }
+            }
+            else if (_swipeLeftCallback && allowSwipeLeft && dx < 0 && std::abs(dx) <= 22 && std::abs(dy) <= 12)
+            {
+                // Keep tracking horizontal leftward stroke until -18px swipe-left threshold triggers
+                return;
             }
             else
             {
                 _penDown = false; //wrong direction drag, so cancel it
-            }
-
-            for (u32 i = _viewPoolFreeCount; i < _viewPoolTotalCount; i++)
-            {
-                _viewPool[i].view->HandlePenUp(Point(-1, -1), focusManager);
+                for (u32 i = _viewPoolFreeCount; i < _viewPoolTotalCount; i++)
+                {
+                    _viewPool[i].view->HandlePenUp(Point(-1, -1), focusManager);
+                }
             }
         }
     }

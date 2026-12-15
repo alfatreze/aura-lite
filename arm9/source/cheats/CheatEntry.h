@@ -38,6 +38,9 @@ public:
 
     CheatEntry& operator=(CheatEntry&& other)
     {
+        if (this == &other)
+            return *this;
+
         if (_isCheatCategory && _subEntries != nullptr)
         {
             delete[] _subEntries;
@@ -107,7 +110,7 @@ public:
     /// @return \c true when this entry is an active cheat, or \c false otherwise.
     bool GetIsCheatActive() const
     {
-        if (_isCheatCategory)
+        if (_isCheatCategory || !_flagsPointer)
         {
             return false;
         }
@@ -121,7 +124,7 @@ public:
     /// @param isCheatActive \c true to enable this cheat, or \c false to disable this cheat.
     void SetIsCheatActive(bool isCheatActive) const
     {
-        if (!_isCheatCategory)
+        if (!_isCheatCategory && _flagsPointer)
         {
             u32 flags = *_flagsPointer;
             flags &= ~(1 << 24);

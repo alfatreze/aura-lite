@@ -14,7 +14,7 @@ public:
 
     Rectangle GetBounds() const override
     {
-        return Rectangle(_position, 256, 160);
+        return Rectangle(_position.x, _position.y < 32 ? 32 : _position.y, 256, 160);
     }
 
     void Focus(FocusManager& focusManager) override

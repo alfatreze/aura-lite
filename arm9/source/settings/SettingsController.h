@@ -17,6 +17,7 @@ public:
     ThemeInfoManager& GetThemeInfoManager() const override { return *_themeInfoManager; }
     const ThemeRepository& GetThemeRepository() const override { return _themeRepository; }
     TaskQueueBase* GetIoTaskQueue() const override { return _ioTaskQueue; }
+    const char* GetCurrentThemeFolderName() const override;
 
 private:
     IAppSettingsService* _appSettingsService;

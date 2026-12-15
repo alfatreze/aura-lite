@@ -2,6 +2,7 @@
 #include <memory>
 #include "json/ArduinoJson.h"
 #include "AppSettings.h"
+#include "core/mini-printf.h"
 #include "fat/File.h"
 #include "JsonAppSettingsSerializer.h"
 
@@ -290,6 +291,11 @@ static std::unique_ptr<u8[]> writeJson(const AppSettings* appSettings, u32& leng
     serializeDailyLog(json, appSettings->dailyLog);
     serializeFileAssociations(json, appSettings);
 
+    if (json.overflowed())
+    {
+        LOG_WARNING("AppSettings JSON capacity overflowed during serialize\n");
+    }
+
     u32 outputSize = measureJsonPretty(json);
     std::unique_ptr<u8[]> fileData(new(cache_align) u8[outputSize]);
 
@@ -303,6 +309,38 @@ void JsonAppSettingsSerializer::Serialize(const AppSettings* appSettings, const 
 {
     u32 length = 0;
     std::unique_ptr<u8[]> fileData = writeJson(appSettings, length);
+    if (!fileData || length == 0)
+        return;
+
+    TCHAR tmpPath[260];
+    mini_snprintf(tmpPath, sizeof(tmpPath), "%s.tmp", filePath);
+
+    bool wroteTemp = false;
+    {
+        const auto file = std::make_unique<File>();
+        if (file->Open(tmpPath, FA_WRITE | FA_CREATE_ALWAYS) == FR_OK)
+        {
+            u32 bytesWritten = 0;
+            if (file->Write(fileData.get(), length, bytesWritten) == FR_OK && bytesWritten == length)
+            {
+                file->Sync();
+                wroteTemp = true;
+            }
+        }
+    }
+
+    if (wroteTemp)
+    {
+        FILINFO existingInfo{};
+        if (f_stat(filePath, &existingInfo) == FR_OK)
+            f_unlink(filePath);
+        if (f_rename(tmpPath, filePath) == FR_OK)
+        {
+            LOG_DEBUG("Settings file written\n");
+            return;
+        }
+        f_unlink(tmpPath);
+    }
 
     const auto file = std::make_unique<File>();
     if (file->Open(filePath, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
@@ -311,12 +349,13 @@ void JsonAppSettingsSerializer::Serialize(const AppSettings* appSettings, const 
         return;
     }
 
-    u32 bytesWritten;
+    u32 bytesWritten = 0;
     if (file->Write(fileData.get(), length, bytesWritten) != FR_OK || bytesWritten != length)
     {
         LOG_ERROR("Error while writing settings file\n");
         return;
     }
+    file->Sync();
 
     LOG_DEBUG("Settings file written\n");
 }
@@ -326,9 +365,12 @@ static void readJson(AppSettings* appSettings, const JsonDocument& json)
     appSettings->language = json[KEY_LANGUAGE] | appSettings->language.GetString();
     appSettings->theme = json[KEY_THEME] | appSettings->theme.GetString();
     appSettings->lastUsedFilePath = json[KEY_LAST_USED_FILE_PATH] | appSettings->lastUsedFilePath.GetString();
-    appSettings->accentPreset = static_cast<u8>(json[KEY_ACCENT_PRESET] | appSettings->accentPreset);
-    appSettings->darkModeOverride = static_cast<u8>(json[KEY_DARK_MODE_OVERRIDE] | appSettings->darkModeOverride);
-    appSettings->petalDensity = static_cast<u8>(json[KEY_PETAL_DENSITY] | appSettings->petalDensity);
+    int accent = json[KEY_ACCENT_PRESET] | static_cast<int>(appSettings->accentPreset);
+    appSettings->accentPreset = static_cast<u8>(accent < 0 ? 0 : (accent > 5 ? 5 : accent));
+    int darkMode = json[KEY_DARK_MODE_OVERRIDE] | static_cast<int>(appSettings->darkModeOverride);
+    appSettings->darkModeOverride = static_cast<u8>(darkMode < 0 ? 0 : (darkMode > 2 ? 2 : darkMode));
+    int petal = json[KEY_PETAL_DENSITY] | static_cast<int>(appSettings->petalDensity);
+    appSettings->petalDensity = static_cast<u8>(petal < 0 ? 0 : (petal > 3 ? 3 : petal));
     int gridRows = json[KEY_GRID_ROWS] | static_cast<int>(appSettings->gridRows);
     appSettings->gridRows = static_cast<u8>(gridRows < 1 ? 1 : (gridRows > 3 ? 3 : gridRows));
     int shuffleMode = json[KEY_THEME_SHUFFLE_MODE] | static_cast<int>(appSettings->themeShuffleMode);
@@ -375,7 +417,7 @@ bool JsonAppSettingsSerializer::Deserialize(AppSettings* appSettings, const char
     u8* fileDataPtr = fileData.get();
 
     u32 bytesRead = 0;
-    if (file->Read(fileDataPtr, fileSize, bytesRead) != FR_OK)
+    if (file->Read(fileDataPtr, fileSize, bytesRead) != FR_OK || bytesRead != fileSize)
         return false;
 
     DynamicJsonDocument json(JSON_RESERVED_SIZE);

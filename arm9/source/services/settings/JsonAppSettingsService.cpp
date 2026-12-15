@@ -6,7 +6,11 @@ JsonAppSettingsService::JsonAppSettingsService(const char* filePath)
 {
     rtos_createMutex(&_mutex);
     if (!_serializer.Deserialize(&_appSettings, _filePath))
-        Save();
+    {
+        FILINFO info{};
+        if (f_stat(_filePath, &info) != FR_OK)
+            Save();
+    }
 }
 
 void JsonAppSettingsService::Save() const

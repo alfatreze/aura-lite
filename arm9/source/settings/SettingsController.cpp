@@ -26,3 +26,8 @@ void SettingsController::SelectTheme(const char* themeFolderName)
     });
     gProcessManager.Goto<App>();
 }
+
+const char* SettingsController::GetCurrentThemeFolderName() const
+{
+    return _appSettingsService->GetAppSettings().theme.GetString();
+}

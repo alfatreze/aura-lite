@@ -120,17 +120,39 @@ public:
 
     GameEntryMeta& GetOrCreateGameMeta(const char* fullPath)
     {
+        if (!fullPath || fullPath[0] == 0)
+        {
+            static GameEntryMeta sEmptyMeta{};
+            sEmptyMeta = GameEntryMeta{};
+            return sEmptyMeta;
+        }
+
         if (auto* existing = FindGameMeta(fullPath))
             return *existing;
 
         if (gameMeta.size() >= MAX_GAME_META)
         {
             // Evict least-played entry with default flags if possible
-            auto evictIt = gameMeta.begin();
+            auto isDefaultFlags = [](const GameEntryMeta& m)
+            {
+                return m.saveSlot == 0 && m.cheatsEnabled && !m.giftWrapped;
+            };
+            auto evictIt = gameMeta.end();
             for (auto it = gameMeta.begin(); it != gameMeta.end(); ++it)
             {
-                if (it->playCount < evictIt->playCount)
+                if (!isDefaultFlags(*it))
+                    continue;
+                if (evictIt == gameMeta.end() || it->playCount < evictIt->playCount)
                     evictIt = it;
+            }
+            if (evictIt == gameMeta.end())
+            {
+                evictIt = gameMeta.begin();
+                for (auto it = gameMeta.begin(); it != gameMeta.end(); ++it)
+                {
+                    if (it->playCount < evictIt->playCount)
+                        evictIt = it;
+                }
             }
             gameMeta.erase(evictIt);
         }

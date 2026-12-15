@@ -5,52 +5,44 @@ void InputRepeater::Update()
 {
     _inputProvider->Update();
     InputKey curKeys = _inputProvider->GetCurrentKeys();
+    InputKey heldRepKeys = curKeys & _repeatMask;
+    InputKey newlyHeldRep = heldRepKeys & ~_prevRepeatHeldKeys;
     InputKey repKeys = InputKey::None;
-    if (_state == State::Idle)
+
+    if (!static_cast<bool>(heldRepKeys))
     {
-        if (static_cast<bool>(curKeys & _repeatMask))
-        {
-            _state = State::FirstRepeat;
-            _frameCounter = 0;
-            repKeys = curKeys & _repeatMask;
-        }
+        _state = State::Idle;
+        _frameCounter = 0;
+    }
+    else if (static_cast<bool>(newlyHeldRep))
+    {
+        // A new repeatable key was pressed (or direction rolled): restart initial repeat delay.
+        _state = State::FirstRepeat;
+        _frameCounter = 0;
+        repKeys = newlyHeldRep;
     }
     else if (_state == State::FirstRepeat)
     {
-        if (static_cast<bool>(curKeys & _repeatMask))
+        if (++_frameCounter >= _firstRepeatDelayFrames)
         {
-            if (++_frameCounter >= _firstRepeatDelayFrames)
-            {
-                _state = State::NextRepeat;
-                _frameCounter = 0;
-                repKeys = curKeys & _repeatMask;
-            }
-        }
-        else
-        {
-            _state = State::Idle;
+            _state = State::NextRepeat;
+            _frameCounter = 0;
+            repKeys = heldRepKeys;
         }
     }
     else if (_state == State::NextRepeat)
     {
-        if (static_cast<bool>(curKeys & _repeatMask))
+        if (++_frameCounter >= _nextRepeatDelayFrames)
         {
-            if (++_frameCounter >= _nextRepeatDelayFrames)
-            {
-                _frameCounter = 0;
-                repKeys = curKeys & _repeatMask;
-            }
-        }
-        else
-        {
-            _state = State::Idle;
+            _frameCounter = 0;
+            repKeys = heldRepKeys;
         }
     }
 
-    InputKey lastRepKeys = _currentKeys & _repeatMask;
-    _currentKeys = curKeys | repKeys;
+    _prevRepeatHeldKeys = heldRepKeys;
+    _currentKeys = curKeys;
     _triggeredKeys = _inputProvider->GetTriggeredKeys() | repKeys;
-    _releasedKeys = _inputProvider->GetReleasedKeys() | (lastRepKeys & (lastRepKeys ^ repKeys));
+    _releasedKeys = _inputProvider->GetReleasedKeys();
     Point touchPoint;
     if (_inputProvider->GetCurrentTouchPoint(touchPoint))
     {
@@ -68,4 +60,5 @@ void InputRepeater::Reset()
     _inputProvider->Reset();
     _state = State::Idle;
     _frameCounter = 0;
+    _prevRepeatHeldKeys = InputKey::None;
 }

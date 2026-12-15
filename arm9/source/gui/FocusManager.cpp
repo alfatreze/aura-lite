@@ -34,24 +34,35 @@ void FocusManager::Update(const InputProvider& inputProvider)
     if (!currentFocus || !currentFocus->GetParent())
         return; // todo
 
+    const bool shoulderHeld = inputProvider.Current(InputKey::L | InputKey::R);
     SharedPtr<View> newFocus;
-    if (inputProvider.Triggered(InputKey::DpadUp))
+    bool didDpad = false;
+
+    if (!shoulderHeld)
     {
-        newFocus = currentFocus->GetParent()->MoveFocus(currentFocus, FocusMoveDirection::Up, currentFocus.GetPointer());
+        if (inputProvider.Triggered(InputKey::DpadUp))
+        {
+            didDpad = true;
+            newFocus = currentFocus->GetParent()->MoveFocus(currentFocus, FocusMoveDirection::Up, currentFocus.GetPointer());
+        }
+        else if (inputProvider.Triggered(InputKey::DpadDown))
+        {
+            didDpad = true;
+            newFocus = currentFocus->GetParent()->MoveFocus(currentFocus, FocusMoveDirection::Down, currentFocus.GetPointer());
+        }
+        else if (inputProvider.Triggered(InputKey::DpadLeft))
+        {
+            didDpad = true;
+            newFocus = currentFocus->GetParent()->MoveFocus(currentFocus, FocusMoveDirection::Left, currentFocus.GetPointer());
+        }
+        else if (inputProvider.Triggered(InputKey::DpadRight))
+        {
+            didDpad = true;
+            newFocus = currentFocus->GetParent()->MoveFocus(currentFocus, FocusMoveDirection::Right, currentFocus.GetPointer());
+        }
     }
-    else if (inputProvider.Triggered(InputKey::DpadDown))
-    {
-        newFocus = currentFocus->GetParent()->MoveFocus(currentFocus, FocusMoveDirection::Down, currentFocus.GetPointer());
-    }
-    else if (inputProvider.Triggered(InputKey::DpadLeft))
-    {
-        newFocus = currentFocus->GetParent()->MoveFocus(currentFocus, FocusMoveDirection::Left, currentFocus.GetPointer());
-    }
-    else if (inputProvider.Triggered(InputKey::DpadRight))
-    {
-        newFocus = currentFocus->GetParent()->MoveFocus(currentFocus, FocusMoveDirection::Right, currentFocus.GetPointer());
-    }
-    else
+
+    if (!didDpad || !newFocus)
     {
         currentFocus->HandleInput(inputProvider, *this);
     }

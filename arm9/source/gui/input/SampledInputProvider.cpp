@@ -3,6 +3,13 @@
 
 void SampledInputProvider::Update()
 {
+    if (_inputBufferReadPtr == _inputBufferWritePtr)
+    {
+        _triggeredKeys = InputKey::None;
+        _releasedKeys = InputKey::None;
+        return;
+    }
+
     InputKey curKeys = _currentKeys;
     InputKey trig = InputKey::None;
     InputKey rel = InputKey::None;

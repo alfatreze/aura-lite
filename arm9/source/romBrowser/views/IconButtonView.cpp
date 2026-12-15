@@ -4,6 +4,11 @@
 
 bool IconButtonView::HandleInput(const InputProvider& inputProvider, FocusManager& focusManager)
 {
+    if (inputProvider.Current(InputKey::L | InputKey::R))
+    {
+        return View::HandleInput(inputProvider, focusManager);
+    }
+
     if (inputProvider.Triggered(InputKey::A))
     {
         if (_action)

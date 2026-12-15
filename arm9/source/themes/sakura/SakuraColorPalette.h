@@ -52,6 +52,22 @@ public:
             : ((settings.darkModeOverride == 2) ? false : theme.GetDefaultDarkMode());
     }
 
+    static bool IsLightThemeFolderName(const char* name)
+    {
+        if (!name || name[0] == 0)
+            return false;
+        if (strcasecmp(name, "light") == 0)
+            return true;
+        size_t len = strlen(name);
+        if (len >= 6)
+        {
+            const char* tail = name + (len - 6);
+            if (strcasecmp(tail, "-light") == 0 || strcasecmp(tail, "_light") == 0 || strcasecmp(tail, " light") == 0)
+                return true;
+        }
+        return false;
+    }
+
     static void ResolveForStandalone(const AppSettings& settings,
         Rgb<8, 8, 8>& outPrimary, bool& outDarkMode)
     {
@@ -63,6 +79,6 @@ public:
             ? true
             : ((settings.darkModeOverride == 2)
                 ? false
-                : (strstr(settings.theme.GetString(), "light") == nullptr));
+                : !IsLightThemeFolderName(settings.theme.GetString()));
     }
 };

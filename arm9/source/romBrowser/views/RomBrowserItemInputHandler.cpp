@@ -9,6 +9,11 @@
 
 bool RomBrowserItemInputHandler::HandleInput(const InputProvider& inputProvider, FocusManager& focusManager)
 {
+    if (inputProvider.Current(InputKey::L | InputKey::R))
+    {
+        return false;
+    }
+
     if (inputProvider.Triggered(InputKey::A))
     {
         _viewModel->Activate();

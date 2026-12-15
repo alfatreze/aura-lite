@@ -77,6 +77,9 @@ std::unique_ptr<GameCheats> UsrCheatRepository::GetCheatsForGame(u32 gameCode, u
     }
 
     const u32 cheatDataLength = index->padding; // padding was set to the size in UsrCheatRepositoryFactory
+    if (cheatDataLength == 0 || cheatDataLength > 512u * 1024u)
+        return nullptr;
+
     auto cheatData = std::make_unique_for_overwrite<u8[]>(cheatDataLength);
     if (_usrCheatFile->Seek(index->offset) != FR_OK)
     {
@@ -90,37 +93,45 @@ std::unique_ptr<GameCheats> UsrCheatRepository::GetCheatsForGame(u32 gameCode, u
     }
 
     u8* ptr = cheatData.get();
+    const u8* end = cheatData.get() + cheatDataLength;
 
-    // game name
+    // game name (bounded strlen)
     const char* gameName = (const char*)ptr;
-    ptr += strlen(gameName) + 1;
+    size_t gameNameLen = strnlen(gameName, static_cast<size_t>(end - ptr));
+    if (ptr + gameNameLen >= end)
+        return nullptr;
+    ptr += gameNameLen + 1;
 
     // padding
-    ptr = (u8*)(((u32)ptr + 3) & ~3); // 32-bit align
+    ptr = (u8*)(((uintptr_t)ptr + 3) & ~(uintptr_t)3); // 32-bit align
+    if (ptr + 4 + 8 * 4 > end)
+        return nullptr;
 
     // flags
     u32 flags = *(u32*)ptr;
     u32 totalNumberOfItems = flags & 0x0FFFFFFF;
-    // u32 gameActive = flags >> 28;
     ptr += 4;
 
     // master codes
     ptr += 8 * 4;
 
+    if (totalNumberOfItems > static_cast<u32>((end - ptr) / 8 + 1))
+        return nullptr;
+
     auto entries = new CheatEntry[totalNumberOfItems];
     u32 entryCount = 0;
 
-    while (ptr < cheatData.get() + cheatDataLength)
+    while (ptr + 4 <= end && entryCount < totalNumberOfItems)
     {
         u32 itemFlags = *(u32*)ptr;
         bool isCategory = ((itemFlags >> 28) & 1) == 1;
         if (isCategory)
         {
-            entries[entryCount++] = ParseCategory(ptr);
+            entries[entryCount++] = ParseCategory(ptr, end, 0);
         }
         else
         {
-            entries[entryCount++] = ParseCheat(ptr);
+            entries[entryCount++] = ParseCheat(ptr, end);
         }
     }
 
@@ -158,8 +169,14 @@ const usr_cheat_index_entry_t* UsrCheatRepository::FindIndex(u32 gameCode, u32 h
     return nullptr;
 }
 
-CheatEntry UsrCheatRepository::ParseCategory(u8*& ptr) const
+CheatEntry UsrCheatRepository::ParseCategory(u8*& ptr, const u8* end, u32 depth) const
 {
+    if (ptr + 4 > end || depth >= 8)
+    {
+        ptr = const_cast<u8*>(end);
+        return CheatEntry();
+    }
+
     // flags
     u32 itemFlags = *(u32*)ptr;
     ptr += 4;
@@ -168,58 +185,105 @@ CheatEntry UsrCheatRepository::ParseCategory(u8*& ptr) const
 
     // item name
     const char* itemName = (const char*)ptr;
-    ptr += strlen(itemName) + 1;
+    size_t nameLen = strnlen(itemName, static_cast<size_t>(end - ptr));
+    if (ptr + nameLen >= end)
+    {
+        ptr = const_cast<u8*>(end);
+        return CheatEntry();
+    }
+    ptr += nameLen + 1;
 
     // item description
     const char* itemDescription = (const char*)ptr;
-    ptr += strlen(itemDescription) + 1;
+    size_t descLen = strnlen(itemDescription, static_cast<size_t>(end - ptr));
+    if (ptr + descLen >= end)
+    {
+        ptr = const_cast<u8*>(end);
+        return CheatEntry();
+    }
+    ptr += descLen + 1;
 
     // padding
-    ptr = (u8*)(((u32)ptr + 3) & ~3); // 32-bit align
+    ptr = (u8*)(((uintptr_t)ptr + 3) & ~(uintptr_t)3); // 32-bit align
+    if (ptr > end || numberOfItems > static_cast<u32>((end - ptr) / 8 + 1))
+    {
+        ptr = const_cast<u8*>(end);
+        return CheatEntry(itemName, itemDescription, isMaxOneCheatActive, nullptr, 0);
+    }
 
     auto entries = new CheatEntry[numberOfItems];
-    for (u32 i = 0; i < numberOfItems; i++)
+    u32 parsedCount = 0;
+    for (u32 i = 0; i < numberOfItems && ptr + 4 <= end; i++)
     {
-        u32 itemFlags = *(u32*)ptr;
-        bool isCategory = ((itemFlags >> 28) & 1) == 1;
+        u32 subFlags = *(u32*)ptr;
+        bool isCategory = ((subFlags >> 28) & 1) == 1;
         if (isCategory)
         {
-            entries[i] = ParseCategory(ptr);
+            entries[parsedCount++] = ParseCategory(ptr, end, depth + 1);
         }
         else
         {
-            entries[i] = ParseCheat(ptr);
+            entries[parsedCount++] = ParseCheat(ptr, end);
         }
     }
 
-    return CheatEntry(itemName, itemDescription, isMaxOneCheatActive, entries, numberOfItems);
+    return CheatEntry(itemName, itemDescription, isMaxOneCheatActive, entries, parsedCount);
 }
 
-CheatEntry UsrCheatRepository::ParseCheat(u8*& ptr) const
+CheatEntry UsrCheatRepository::ParseCheat(u8*& ptr, const u8* end) const
 {
+    if (ptr + 4 > end)
+    {
+        ptr = const_cast<u8*>(end);
+        return CheatEntry();
+    }
+
     // flags
     u32* flagsPtr = (u32*)ptr;
     ptr += 4;
 
     // item name
     const char* itemName = (const char*)ptr;
-    ptr += strlen(itemName) + 1;
+    size_t nameLen = strnlen(itemName, static_cast<size_t>(end - ptr));
+    if (ptr + nameLen >= end)
+    {
+        ptr = const_cast<u8*>(end);
+        return CheatEntry();
+    }
+    ptr += nameLen + 1;
 
     // item description
     const char* itemDescription = (const char*)ptr;
-    ptr += strlen(itemDescription) + 1;
+    size_t descLen = strnlen(itemDescription, static_cast<size_t>(end - ptr));
+    if (ptr + descLen >= end)
+    {
+        ptr = const_cast<u8*>(end);
+        return CheatEntry();
+    }
+    ptr += descLen + 1;
 
     // padding
-    ptr = (u8*)(((u32)ptr + 3) & ~3); // 32-bit align
+    ptr = (u8*)(((uintptr_t)ptr + 3) & ~(uintptr_t)3); // 32-bit align
+    if (ptr + 4 > end)
+    {
+        ptr = const_cast<u8*>(end);
+        return CheatEntry();
+    }
 
     // number of code words
     u32 numberOfCodeWords = *(u32*)ptr;
     ptr += 4;
 
+    u32 codeByteLen = numberOfCodeWords * 4;
+    if (numberOfCodeWords > static_cast<u32>((end - ptr) / 4))
+    {
+        codeByteLen = static_cast<u32>((end - ptr) & ~3u);
+    }
+
     const void* cheatData = ptr;
 
     // code
-    ptr += numberOfCodeWords * 4;
+    ptr += codeByteLen;
 
-    return CheatEntry(itemName, itemDescription, flagsPtr, cheatData, numberOfCodeWords * 4);
+    return CheatEntry(itemName, itemDescription, flagsPtr, cheatData, codeByteLen);
 }
