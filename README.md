@@ -17,7 +17,7 @@
 
 ---
 
-**Aura Lite** reimagines `LNH-team/pico-launcher` around fluid stylus ergonomics, tactile Aura 2.0 surfaces, and the playful polish of the 3DS HOME Menu — tuned to run buttery smooth inside the original DS's 4 MB RAM. Browse huge ROM libraries with inertial flick-scrolling, inspect any title via a slide-left contextual drawer, juggle up to 4 save slots per game, sketch 16-page Game Notes, track playtime in an Activity Log, and jump straight to [Lumen](../lumen/README.md) with one chord.
+**Aura Lite** reimagines `LNH-team/pico-launcher` around fluid stylus ergonomics, tactile Aura 2.0 surfaces, and the playful polish of the 3DS HOME Menu — tuned to run buttery smooth inside the original DS's 4 MB RAM. Browse huge ROM libraries with inertial flick-scrolling, inspect any title via a slide-left contextual drawer, juggle up to 4 save slots per game, sketch 16-page Game Notes, track playtime in an Activity Log, and jump straight to [Lumen](https://github.com/alfatreze/lumen) with one chord.
 
 > **Looking for build steps, button chords, JSON schemas, or the emulator test harness?** See the [**Technical Reference (`docs/TECHNICAL.md`)**](docs/TECHNICAL.md).
 
@@ -79,7 +79,7 @@ Every tool works offline right on original DS (NTR) as well as DSi & 3DS (TWL):
 ## Quick Start
 
 ### Option A — One-Click Setup via Aura Lens (Recommended)
-1. Open **[Aura Lens](../aura-lens/README.md)** on macOS and insert your **DSpico**, **M3 DS Real**, or compatible Pico-Loader microSD card.
+1. Open **[Aura Lens](https://github.com/alfatreze/aura-lens)** on macOS and insert your **DSpico**, **M3 DS Real**, or compatible Pico-Loader microSD card.
 2. Open the **Lumen Switcher** tab and click **Install / Add Aura Lite** — Aura Lens automatically installs Pico-Loader, `LUMEN_SWITCHER.nds`, Aura Lite, and all 12 built-in themes.
 
 ### Option B — Manual SD Card Install
