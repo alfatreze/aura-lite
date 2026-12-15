@@ -14,6 +14,7 @@ public:
     virtual int GetSelectedItem() const = 0;
     virtual void SelectItem(int itemIdx, FocusManager& focusManager) { }
     virtual void SetSwipeLeftCallback(void (*callback)(int itemIndex, void* arg), void* arg) { }
+    virtual void SetMaxRows(int maxRows) { (void)maxRows; }
     void SetShoulderPagingEnabled(bool enabled) { _shoulderPagingEnabled = enabled; }
 
 protected:

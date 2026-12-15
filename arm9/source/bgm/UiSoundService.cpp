@@ -19,12 +19,17 @@ namespace
     constexpr u32 LEN_FAVORITE = 1152;
     constexpr u32 LEN_CONFIRM = 640;
     constexpr u32 LEN_CANCEL = 640;
+    constexpr u32 LEN_ZOOM = 512;
+    constexpr u32 LEN_UNWRAP = 1792;
 
     s16 sTickWave[LEN_TICK] alignas(32);
     s16 sDrawerWave[LEN_DRAWER] alignas(32);
     s16 sFavoriteWave[LEN_FAVORITE] alignas(32);
     s16 sConfirmWave[LEN_CONFIRM] alignas(32);
     s16 sCancelWave[LEN_CANCEL] alignas(32);
+    s16 sZoomInWave[LEN_ZOOM] alignas(32);
+    s16 sZoomOutWave[LEN_ZOOM] alignas(32);
+    s16 sUnwrapWave[LEN_UNWRAP] alignas(32);
 
     struct alignas(32) UiSoundCmdList
     {
@@ -79,12 +84,26 @@ namespace
         // Gentle descending cancel tone (~40 ms)
         synthToneSegment(sCancelWave, 0, 320, 659, 6800, 20);
         synthToneSegment(sCancelWave, 320, 320, 440, 6400, 20);
+        // 3DS Grid Zoom-In pop (rising 587 -> 880 Hz)
+        synthToneSegment(sZoomInWave, 0, 256, 587, 7400, 16);
+        synthToneSegment(sZoomInWave, 256, 256, 880, 7800, 16);
+        // 3DS Grid Zoom-Out pop (descending 880 -> 587 Hz)
+        synthToneSegment(sZoomOutWave, 0, 256, 880, 7400, 16);
+        synthToneSegment(sZoomOutWave, 256, 256, 587, 7200, 16);
+        // 3DS Gift Unwrap major-9th arpeggio fanfare
+        synthToneSegment(sUnwrapWave, 0, 448, 659, 7600, 24);
+        synthToneSegment(sUnwrapWave, 448, 448, 830, 8000, 24);
+        synthToneSegment(sUnwrapWave, 896, 448, 988, 8400, 24);
+        synthToneSegment(sUnwrapWave, 1344, 448, 1480, 9000, 24);
 
         DC_FlushRange(sTickWave, sizeof(sTickWave));
         DC_FlushRange(sDrawerWave, sizeof(sDrawerWave));
         DC_FlushRange(sFavoriteWave, sizeof(sFavoriteWave));
         DC_FlushRange(sConfirmWave, sizeof(sConfirmWave));
         DC_FlushRange(sCancelWave, sizeof(sCancelWave));
+        DC_FlushRange(sZoomInWave, sizeof(sZoomInWave));
+        DC_FlushRange(sZoomOutWave, sizeof(sZoomOutWave));
+        DC_FlushRange(sUnwrapWave, sizeof(sUnwrapWave));
     }
 }
 
@@ -145,6 +164,21 @@ void UiSoundService::Play(UiSound sound)
             wave = sCancelWave;
             sampleCount = LEN_CANCEL;
             volume = 80;
+            break;
+        case UiSound::ZoomIn:
+            wave = sZoomInWave;
+            sampleCount = LEN_ZOOM;
+            volume = 86;
+            break;
+        case UiSound::ZoomOut:
+            wave = sZoomOutWave;
+            sampleCount = LEN_ZOOM;
+            volume = 84;
+            break;
+        case UiSound::Unwrap:
+            wave = sUnwrapWave;
+            sampleCount = LEN_UNWRAP;
+            volume = 96;
             break;
         default:
             return;

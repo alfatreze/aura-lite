@@ -32,6 +32,7 @@ public:
     void HideSearch() override;
     void GotoSettingsScreen() override;
     void CycleLayout() override;
+    void StepGridZoom(int delta) override;
     void ToggleFavoritesView() override;
     void ToggleRecentView() override;
     void ToggleFavorite(const FileInfo& fileInfo) override;
@@ -45,6 +46,13 @@ public:
     bool BackupGameSave(const FileInfo& fileInfo, char* outStatus, u32 maxLen) override;
     bool GetGameCheatsEnabled(const FileInfo& fileInfo) const override;
     bool ToggleGameCheats(const FileInfo& fileInfo) override;
+    bool IsGameGiftWrapped(const FileInfo& fileInfo) const override;
+    void ToggleGameGiftWrap(const FileInfo& fileInfo) override;
+    bool HasGameManual(const FileInfo& fileInfo) const override;
+    bool OpenGameManual(const FileInfo& fileInfo) override;
+    void OpenGameNotes(const FileInfo* contextFile = nullptr) override;
+    void OpenActivityLog() override;
+    void ShuffleThemeNow() override;
     void HideFile(const FileInfo& fileInfo) override;
     bool DeleteFile(const FileInfo& fileInfo) override;
     void SetSearchQuery(const char* query) override;
@@ -54,6 +62,8 @@ public:
     AppSettings& GetMutableAppSettings() override { return _appSettingsService->GetAppSettings(); }
     void SaveSettingsAsync() override;
     void NotifyThemeSettingsChanged() override { _themeUpdatePending = true; }
+    void ShowToast(const char* text) override;
+    const char* GetActiveToast() const override { return _toastFrames > 0 ? _toastText : ""; }
     bool ConsumeThemeUpdatePending()
     {
         bool pending = _themeUpdatePending;
@@ -101,6 +111,8 @@ private:
     TCHAR _currentFolderPath[256] = "/";
     TCHAR _lastFilesystemDir[256] = "/";
     char _searchQuery[40] = "";
+    char _toastText[40] = "";
+    u16 _toastFrames = 0;
     RomBrowserViewMode _viewMode = RomBrowserViewMode::Filesystem;
     RomBrowserViewMode _pendingViewMode = RomBrowserViewMode::Filesystem;
     FileInfo _triggerFileInfo;
@@ -122,6 +134,7 @@ private:
     void RecordRecentFile(const char* fullPath);
     void RemovePathFromList(std::vector<String<char, 256>>& list, const char* fullPath);
     void UpdateLastUsedFilepath();
+    bool TryResolveManualPath(const FileInfo& fileInfo, char* outManualPath, u32 maxLen) const;
     void SetPicoLoaderParams() const;
     void LoadCheats() const;
 };

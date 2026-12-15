@@ -12,6 +12,7 @@
 #include "settings/viewModels/ThemeListViewModel.h"
 #include "themes/ThemeInfoFactory.h"
 #include "themes/ThemeFactory.h"
+#include "themes/sakura/SakuraColorPalette.h"
 #include "SettingsProcess.h"
 
 SettingsProcess::SettingsProcess(IAppSettingsService& appSettingsService)
@@ -134,10 +135,15 @@ void SettingsProcess::LoadTheme()
     }
     _theme = ThemeFactory().CreateFromThemeInfo(themeInfo.get());
     themeInfo.reset();
+    Rgb<8, 8, 8> resolvedPrimary;
+    bool resolvedDark = false;
+    SakuraColorPalette::Resolve(_appSettingsService.GetAppSettings(), *_theme, resolvedPrimary, resolvedDark);
+    _theme->UpdateColorScheme(resolvedPrimary, resolvedDark);
     _theme->LoadRomBrowserResources(_mainVramContext, _subVramContext);
     // _topBackground = _theme->CreateRomBrowserTopBackground();
     // _topBackground->LoadResources(*_theme, _subVramContext);
     _bottomBackground = _theme->CreateRomBrowserBottomBackground();
+    _bottomBackground->SetPetalDensity(_appSettingsService.GetAppSettings().petalDensity);
     _bottomBackground->LoadResources(*_theme, _mainVramContext);
 }
 

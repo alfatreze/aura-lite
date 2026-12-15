@@ -7,7 +7,7 @@
 
 #pragma GCC optimize("Os")
 
-#define JSON_RESERVED_SIZE  40960
+#define JSON_RESERVED_SIZE  49152
 
 #define KEY_LANGUAGE                 "language"
 #define KEY_ROM_BROWSER_LAYOUT       "romBrowserLayout"
@@ -17,6 +17,9 @@
 #define KEY_ACCENT_PRESET            "accentPreset"
 #define KEY_DARK_MODE_OVERRIDE       "darkModeOverride"
 #define KEY_PETAL_DENSITY            "petalDensity"
+#define KEY_GRID_ROWS                "gridRows"
+#define KEY_THEME_SHUFFLE_MODE       "themeShuffleMode"
+#define KEY_GIFT_WRAP_MODE           "giftWrapMode"
 #define KEY_UI_SOUNDS_ENABLED        "uiSoundsEnabled"
 #define KEY_BGM_ENABLED              "bgmEnabled"
 #define KEY_CLEAN_FILENAMES          "cleanFilenames"
@@ -26,10 +29,15 @@
 #define KEY_RECENT_FILES             "recentFiles"
 #define KEY_HIDDEN_PATHS             "hiddenPaths"
 #define KEY_GAME_META                "gameMeta"
+#define KEY_DAILY_LOG                "dailyLog"
 #define KEY_META_PATH                "path"
 #define KEY_META_PLAY_COUNT          "playCount"
+#define KEY_META_FIRST_PLAYED        "firstPlayed"
+#define KEY_META_LAST_PLAYED         "lastPlayed"
 #define KEY_META_SAVE_SLOT           "saveSlot"
 #define KEY_META_CHEATS_ENABLED      "cheatsEnabled"
+#define KEY_META_UNWRAPPED           "unwrapped"
+#define KEY_META_GIFT_WRAPPED        "giftWrapped"
 #define KEY_FILE_ASSOCIATIONS        "fileAssociations"
 #define KEY_FILE_ASSOCIATIONS_APPLICATION_PATH  "appPath"
 
@@ -178,13 +186,25 @@ static void serializeGameMeta(DynamicJsonDocument& json, const std::vector<GameE
     {
         if (entry.path.GetString()[0] == 0)
             continue;
-        if (entry.playCount == 0 && entry.saveSlot == 0 && entry.cheatsEnabled)
+        if (entry.playCount == 0 && entry.saveSlot == 0 && entry.cheatsEnabled &&
+            entry.firstPlayedDate == 0 && entry.lastPlayedDate == 0 &&
+            !entry.unwrapped && !entry.giftWrapped)
+        {
             continue;
+        }
         auto obj = array.createNestedObject();
         obj[KEY_META_PATH] = entry.path.GetString();
         obj[KEY_META_PLAY_COUNT] = entry.playCount;
         obj[KEY_META_SAVE_SLOT] = entry.saveSlot;
         obj[KEY_META_CHEATS_ENABLED] = entry.cheatsEnabled;
+        if (entry.firstPlayedDate != 0)
+            obj[KEY_META_FIRST_PLAYED] = entry.firstPlayedDate;
+        if (entry.lastPlayedDate != 0)
+            obj[KEY_META_LAST_PLAYED] = entry.lastPlayedDate;
+        if (entry.unwrapped)
+            obj[KEY_META_UNWRAPPED] = true;
+        if (entry.giftWrapped)
+            obj[KEY_META_GIFT_WRAPPED] = true;
     }
 }
 
@@ -205,8 +225,42 @@ static void parseGameMeta(const JsonArrayConst& array, std::vector<GameEntryMeta
         auto& item = outMeta.back();
         item.path = path;
         item.playCount = entry[KEY_META_PLAY_COUNT] | static_cast<u16>(0);
+        item.firstPlayedDate = entry[KEY_META_FIRST_PLAYED] | static_cast<u16>(0);
+        item.lastPlayedDate = entry[KEY_META_LAST_PLAYED] | static_cast<u16>(0);
         item.saveSlot = static_cast<u8>((entry[KEY_META_SAVE_SLOT] | 0) & 3);
         item.cheatsEnabled = entry[KEY_META_CHEATS_ENABLED] | true;
+        item.unwrapped = entry[KEY_META_UNWRAPPED] | false;
+        item.giftWrapped = entry[KEY_META_GIFT_WRAPPED] | false;
+    }
+}
+
+static void serializeDailyLog(DynamicJsonDocument& json, const std::vector<DailyPlayEntry>& dailyLog)
+{
+    auto array = json[KEY_DAILY_LOG].to<JsonArray>();
+    for (const auto& entry : dailyLog)
+    {
+        if (entry.packedDate == 0 || entry.launches == 0)
+            continue;
+        auto obj = array.createNestedObject();
+        obj["d"] = entry.packedDate;
+        obj["n"] = entry.launches;
+    }
+}
+
+static void parseDailyLog(const JsonArrayConst& array, std::vector<DailyPlayEntry>& outLog)
+{
+    outLog.clear();
+    if (array.isNull())
+        return;
+
+    for (auto entry : array)
+    {
+        if (outLog.size() >= AppSettings::MAX_DAILY_LOG)
+            break;
+        u16 d = entry["d"] | static_cast<u16>(0);
+        u16 n = entry["n"] | static_cast<u16>(0);
+        if (d != 0 && n > 0)
+            outLog.push_back({ d, n });
     }
 }
 
@@ -221,6 +275,9 @@ static std::unique_ptr<u8[]> writeJson(const AppSettings* appSettings, u32& leng
     json[KEY_ACCENT_PRESET] = appSettings->accentPreset;
     json[KEY_DARK_MODE_OVERRIDE] = appSettings->darkModeOverride;
     json[KEY_PETAL_DENSITY] = appSettings->petalDensity;
+    json[KEY_GRID_ROWS] = appSettings->gridRows;
+    json[KEY_THEME_SHUFFLE_MODE] = appSettings->themeShuffleMode;
+    json[KEY_GIFT_WRAP_MODE] = appSettings->giftWrapMode;
     json[KEY_UI_SOUNDS_ENABLED] = appSettings->uiSoundsEnabled;
     json[KEY_BGM_ENABLED] = appSettings->bgmEnabled;
     json[KEY_CLEAN_FILENAMES] = appSettings->cleanFilenames;
@@ -230,6 +287,7 @@ static std::unique_ptr<u8[]> writeJson(const AppSettings* appSettings, u32& leng
     serializePathArray(json, KEY_RECENT_FILES, appSettings->recentFiles);
     serializePathArray(json, KEY_HIDDEN_PATHS, appSettings->hiddenPaths);
     serializeGameMeta(json, appSettings->gameMeta);
+    serializeDailyLog(json, appSettings->dailyLog);
     serializeFileAssociations(json, appSettings);
 
     u32 outputSize = measureJsonPretty(json);
@@ -271,6 +329,11 @@ static void readJson(AppSettings* appSettings, const JsonDocument& json)
     appSettings->accentPreset = static_cast<u8>(json[KEY_ACCENT_PRESET] | appSettings->accentPreset);
     appSettings->darkModeOverride = static_cast<u8>(json[KEY_DARK_MODE_OVERRIDE] | appSettings->darkModeOverride);
     appSettings->petalDensity = static_cast<u8>(json[KEY_PETAL_DENSITY] | appSettings->petalDensity);
+    int gridRows = json[KEY_GRID_ROWS] | static_cast<int>(appSettings->gridRows);
+    appSettings->gridRows = static_cast<u8>(gridRows < 1 ? 1 : (gridRows > 3 ? 3 : gridRows));
+    int shuffleMode = json[KEY_THEME_SHUFFLE_MODE] | static_cast<int>(appSettings->themeShuffleMode);
+    appSettings->themeShuffleMode = static_cast<u8>(shuffleMode < 0 ? 0 : (shuffleMode > 2 ? 2 : shuffleMode));
+    appSettings->giftWrapMode = json[KEY_GIFT_WRAP_MODE] | appSettings->giftWrapMode;
     appSettings->uiSoundsEnabled = json[KEY_UI_SOUNDS_ENABLED] | appSettings->uiSoundsEnabled;
     appSettings->bgmEnabled = json[KEY_BGM_ENABLED] | appSettings->bgmEnabled;
     appSettings->cleanFilenames = json[KEY_CLEAN_FILENAMES] | appSettings->cleanFilenames;
@@ -294,6 +357,7 @@ static void readJson(AppSettings* appSettings, const JsonDocument& json)
     parsePathArray(json[KEY_RECENT_FILES].as<JsonArrayConst>(), appSettings->recentFiles, AppSettings::MAX_RECENT);
     parsePathArray(json[KEY_HIDDEN_PATHS].as<JsonArrayConst>(), appSettings->hiddenPaths, AppSettings::MAX_HIDDEN);
     parseGameMeta(json[KEY_GAME_META].as<JsonArrayConst>(), appSettings->gameMeta);
+    parseDailyLog(json[KEY_DAILY_LOG].as<JsonArrayConst>(), appSettings->dailyLog);
     tryParseFileAssociations(json[KEY_FILE_ASSOCIATIONS], appSettings);
 }
 

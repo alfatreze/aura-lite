@@ -1,8 +1,10 @@
 #include "common.h"
 #include "../FileInfoManager.h"
+#include "../IRomBrowserController.h"
 #include "core/task/TaskQueue.h"
 #include "../views/IconGridItemView.h"
 #include "../Theme/IRomBrowserViewFactory.h"
+#include "../Theme/IThemeFileIconFactory.h"
 #include "romBrowser/viewModels/RomBrowserItemViewModel.h"
 #include "IconGridFileRecyclerAdapter.h"
 
@@ -29,10 +31,18 @@ TaskResult<void> IconGridFileRecyclerAdapter::BindView(SharedPtr<View> view, int
 {
     auto iconGridItemView = static_cast<IconGridItemView*>(view.GetPointer());
     iconGridItemView->GetViewModel().SetIndex(index);
-    auto icon = internalFileInfo ? internalFileInfo->CreateGameIcon() : nullptr;
+    const auto& fileInfo = _fileInfoManager->GetItem(index);
+    std::unique_ptr<FileIcon> icon;
+    if (_romBrowserController && _romBrowserController->IsGameGiftWrapped(fileInfo))
+    {
+        icon = _themeFileIconFactory->CreateGiftIcon();
+    }
     if (!icon)
     {
-        const auto& fileInfo = _fileInfoManager->GetItem(index);
+        icon = internalFileInfo ? internalFileInfo->CreateGameIcon() : nullptr;
+    }
+    if (!icon)
+    {
         icon = fileInfo.GetFileType()->CreateFileIcon(fileInfo.GetFileName(), _themeFileIconFactory);
     }
     if (icon != nullptr)

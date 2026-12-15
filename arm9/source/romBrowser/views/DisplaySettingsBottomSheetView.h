@@ -35,12 +35,14 @@ protected:
     void Close() override;
 
 private:
-    static constexpr int CHIP_COUNT = 9;
+    static constexpr int CHIP_COUNT = 12;
 
     DisplaySettingsViewModel* _viewModel;
 
     SharedPtr<Label2DView> _titleLabel;
     SharedPtr<IconButton2DView> _slot2Button;
+    SharedPtr<IconButton2DView> _notesButton;
+    SharedPtr<IconButton2DView> _activityButton;
     SharedPtr<IconButton2DView> _themeButton;
     SharedPtr<Label2DView> _layoutLabel;
     SharedPtr<Label2DView> _sortingLabel;
@@ -55,6 +57,8 @@ private:
     u8 _maxBrightness = 3;
     int _focusedChip = -1;
     int _pressedChip = -1;
+    u32 _chipCapVramOffset = 0;
+    u32 _chipMidVramOffset = 0;
     u32 _chipRefreshSig = 0xFFFFFFFF;
 
     SharedPtr<IconButton2DView> CreateLayoutOptionIconButton();

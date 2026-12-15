@@ -1,6 +1,8 @@
 #pragma once
+#include "core/mini-printf.h"
 #include "bgm/IBgmService.h"
 #include "bgm/UiSoundService.h"
+#include "themes/sakura/SakuraColorPalette.h"
 #include "systemIpc.h"
 #include "../IRomBrowserController.h"
 #include "services/settings/RomBrowserDisplaySettings.h"
@@ -51,9 +53,12 @@ public:
     void CycleAccentPreset()
     {
         auto& s = _romBrowserController->GetMutableAppSettings();
-        s.accentPreset = static_cast<u8>((s.accentPreset + 1) % 6);
+        s.accentPreset = static_cast<u8>((s.accentPreset + 1) % SakuraColorPalette::PRESET_COUNT);
         _romBrowserController->SaveSettingsAsync();
         _romBrowserController->NotifyThemeSettingsChanged();
+        char msg[32];
+        mini_snprintf(msg, sizeof(msg), "Accent: %s", SakuraColorPalette::PRESET_NAMES[s.accentPreset]);
+        _romBrowserController->ShowToast(msg);
         gUiSoundService.Play(UiSound::Confirm);
     }
 
@@ -63,6 +68,9 @@ public:
         s.darkModeOverride = static_cast<u8>((s.darkModeOverride + 1) % 3);
         _romBrowserController->SaveSettingsAsync();
         _romBrowserController->NotifyThemeSettingsChanged();
+        char msg[32];
+        mini_snprintf(msg, sizeof(msg), "Mode: %s", SakuraColorPalette::MODE_NAMES[s.darkModeOverride]);
+        _romBrowserController->ShowToast(msg);
         gUiSoundService.Play(UiSound::Confirm);
     }
 
@@ -72,12 +80,19 @@ public:
         s.petalDensity = static_cast<u8>((s.petalDensity + 1) % 4);
         _romBrowserController->SaveSettingsAsync();
         _romBrowserController->NotifyThemeSettingsChanged();
+        char msg[32];
+        mini_snprintf(msg, sizeof(msg), "Petals: %s", SakuraColorPalette::PETAL_NAMES[s.petalDensity]);
+        _romBrowserController->ShowToast(msg);
         gUiSoundService.Play(UiSound::ScrollTick);
     }
 
     void CycleBacklight()
     {
-        sys_cycleBacklightLevel();
+        u8 maxLvl = 3;
+        u8 curLvl = sys_cycleBacklightLevel(&maxLvl);
+        char msg[32];
+        mini_snprintf(msg, sizeof(msg), "Brightness %u/%u", curLvl + 1, maxLvl + 1);
+        _romBrowserController->ShowToast(msg);
         gUiSoundService.Play(UiSound::ScrollTick);
     }
 
@@ -87,6 +102,7 @@ public:
         s.uiSoundsEnabled = !s.uiSoundsEnabled;
         gUiSoundService.SetEnabled(s.uiSoundsEnabled);
         _romBrowserController->SaveSettingsAsync();
+        _romBrowserController->ShowToast(s.uiSoundsEnabled ? "UI SFX: On" : "UI SFX: Off");
         if (s.uiSoundsEnabled)
             gUiSoundService.Play(UiSound::Confirm);
     }
@@ -103,6 +119,7 @@ public:
             else
                 _bgmService->StopBgm();
         }
+        _romBrowserController->ShowToast(s.bgmEnabled ? "BGM: On" : "BGM: Off");
         gUiSoundService.Play(UiSound::Confirm);
     }
 
@@ -112,6 +129,7 @@ public:
         s.cleanFilenames = !s.cleanFilenames;
         _romBrowserController->SaveSettingsAsync();
         _romBrowserController->SetRomBrowserDisplaySettings(s.romBrowserDisplaySettings);
+        _romBrowserController->ShowToast(s.cleanFilenames ? "Clean Names: On" : "Clean Names: Off");
         gUiSoundService.Play(UiSound::Confirm);
     }
 
@@ -121,6 +139,7 @@ public:
         s.showCalendar = !s.showCalendar;
         _romBrowserController->SaveSettingsAsync();
         _romBrowserController->NotifyThemeSettingsChanged();
+        _romBrowserController->ShowToast(s.showCalendar ? "Calendar: On" : "Calendar: Off");
         gUiSoundService.Play(UiSound::Confirm);
     }
 
@@ -129,11 +148,48 @@ public:
         auto& s = _romBrowserController->GetMutableAppSettings();
         s.kioskMode = !s.kioskMode;
         _romBrowserController->SaveSettingsAsync();
+        _romBrowserController->ShowToast(s.kioskMode ? "Kiosk Lock: ON" : "Kiosk Lock: OFF");
         gUiSoundService.Play(UiSound::FavoriteToggle);
         if (s.kioskMode)
         {
             _romBrowserController->HideDisplaySettings();
         }
+    }
+
+    void CycleGridZoom()
+    {
+        _romBrowserController->StepGridZoom(0);
+    }
+
+    void CycleThemeShuffle()
+    {
+        auto& s = _romBrowserController->GetMutableAppSettings();
+        s.themeShuffleMode = static_cast<u8>((s.themeShuffleMode + 1) % 3);
+        _romBrowserController->SaveSettingsAsync();
+        char msg[32];
+        mini_snprintf(msg, sizeof(msg), "Shuffle: %s", SakuraColorPalette::SHUFFLE_NAMES[s.themeShuffleMode]);
+        _romBrowserController->ShowToast(msg);
+        gUiSoundService.Play(UiSound::Confirm);
+    }
+
+    void ToggleGiftWrapMode()
+    {
+        auto& s = _romBrowserController->GetMutableAppSettings();
+        s.giftWrapMode = !s.giftWrapMode;
+        _romBrowserController->SaveSettingsAsync();
+        _romBrowserController->NotifyThemeSettingsChanged();
+        _romBrowserController->ShowToast(s.giftWrapMode ? "Gift Wrap: ON" : "Gift Wrap: OFF");
+        gUiSoundService.Play(UiSound::FavoriteToggle);
+    }
+
+    void OpenGameNotes()
+    {
+        _romBrowserController->OpenGameNotes(nullptr);
+    }
+
+    void OpenActivityLog()
+    {
+        _romBrowserController->OpenActivityLog();
     }
 
     void Close()

@@ -1,6 +1,7 @@
 #include "common.h"
 #include <algorithm>
 #include <ctype.h>
+#include "core/mini-printf.h"
 #include "IconGridItemView.h"
 #include "gui/GraphicsContext.h"
 #include "gui/input/InputProvider.h"
@@ -33,6 +34,11 @@ RomBrowserView::RomBrowserView(
     _fileGridView = displayMode.CreateRecyclerView(romBrowserViewFactory);
     _fileGridView->SetShoulderPagingEnabled(false);
     _fileGridView->SetSwipeLeftCallback(OnSwipeLeft, this);
+    if (!displayMode.IsVertical() && _viewModel.IsValid() &&
+        _viewModel->GetRomBrowserController()->GetRomBrowserDisplaySettings().layout == RomBrowserLayout::HorizontalIconGrid)
+    {
+        _fileGridView->SetMaxRows(_viewModel->GetRomBrowserController()->GetAppSettings().gridRows);
+    }
     AddChildTail(_fileGridView.GetPointer());
     _fileRecyclerAdapter = displayMode.CreateRecyclerAdapter(
         _viewModel.GetPointer(), themeFileIconFactory, romBrowserViewFactory, vblankTextureLoader);
@@ -96,6 +102,14 @@ void RomBrowserView::JumpByLetter(int direction, FocusManager& focusManager)
 
     _fileGridView->SelectItem(target, focusManager);
     _viewModel->SetSelectedItem(_fileGridView->GetSelectedItem());
+    int landed = _viewModel->GetSelectedItem();
+    if (landed >= 0 && landed < count)
+    {
+        char toastBuf[24];
+        mini_snprintf(toastBuf, sizeof(toastBuf), "Jump: %c",
+            normalizeInitialChar(fim.GetItem(landed).GetFileName()));
+        _viewModel->GetRomBrowserController()->ShowToast(toastBuf);
+    }
     gUiSoundService.Play(UiSound::Confirm);
 }
 
@@ -167,6 +181,7 @@ void RomBrowserView::SelectRandomGame(FocusManager& focusManager)
 
     _fileGridView->SelectItem(target, focusManager);
     _viewModel->SetSelectedItem(_fileGridView->GetSelectedItem());
+    _viewModel->GetRomBrowserController()->ShowToast("Surprise Pick!");
     gUiSoundService.Play(UiSound::FavoriteToggle);
 }
 

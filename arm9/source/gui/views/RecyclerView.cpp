@@ -58,7 +58,14 @@ void RecyclerView::SetAdapter(SharedPtr<const RecyclerAdapter> adapter, int init
         }
         else
         {
-            _rows = std::max(1, _height / _itemHeight);
+            int maxFit = std::max(1, _height / _itemHeight);
+            _rows = (_maxRows > 0) ? std::min(_maxRows, maxFit) : maxFit;
+            if (_maxRows > 0 && _rows < maxFit)
+            {
+                if (_rows == 2)
+                    _ySpacing = 14;
+                _yPadding = std::max(0, (_height - 10 - (_rows * _itemHeight + (_rows - 1) * _ySpacing)) / 2);
+            }
         }
         _columns = (_width + _xSpacing + _itemWidth - 1) / (_xSpacing + _itemWidth) + 1;
         _viewPoolTotalCount = _rows * (_columns + 1) + 1;
@@ -100,6 +107,9 @@ void RecyclerView::SetAdapter(SharedPtr<const RecyclerAdapter> adapter, int init
     {
         SetSelectedItem(initialSelectedIndex);
     }
+
+    int step = IsHorizontal() ? (_itemWidth + _xSpacing) : (_itemHeight + _ySpacing);
+    _lastTickSlot = step > 0 ? (_kineticScroller.GetValue() / step) : 0;
 }
 
 void RecyclerView::InitVram(const VramContext& vramContext)
@@ -119,6 +129,16 @@ void RecyclerView::Update()
 
     _kineticScroller.SetBounds(GetMaxScrollOffset(), 0);
     bool isMoving = _kineticScroller.Update();
+    if (_kineticScroller.IsDragging() || _kineticScroller.IsCoasting())
+    {
+        int step = IsHorizontal() ? (_itemWidth + _xSpacing) : (_itemHeight + _ySpacing);
+        int curSlot = step > 0 ? (_kineticScroller.GetValue() / step) : 0;
+        if (curSlot != _lastTickSlot)
+        {
+            _lastTickSlot = curSlot;
+            gUiSoundService.Play(UiSound::ScrollTick);
+        }
+    }
     if (isMoving || _scrollbarDragging)
     {
         _scrollbarIdleFrames = 0;

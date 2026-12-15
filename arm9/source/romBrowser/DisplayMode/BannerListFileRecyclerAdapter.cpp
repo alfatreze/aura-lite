@@ -5,6 +5,7 @@
 #include "core/task/TaskQueue.h"
 #include "../views/BannerListItemView.h"
 #include "../Theme/IRomBrowserViewFactory.h"
+#include "../Theme/IThemeFileIconFactory.h"
 #include "romBrowser/viewModels/RomBrowserItemViewModel.h"
 #include "BannerListFileRecyclerAdapter.h"
 
@@ -33,28 +34,44 @@ TaskResult<void> BannerListFileRecyclerAdapter::BindView(SharedPtr<View> view, i
     auto listItemView = static_cast<BannerListItemView*>(view.GetPointer());
     listItemView->GetViewModel().SetIndex(index);
     const auto& fileInfo = _fileInfoManager->GetItem(index);
-    bool fileNameAsTitle = true;
-    if (internalFileInfo)
+    std::unique_ptr<FileIcon> icon;
+    bool wrapped = _romBrowserController && _romBrowserController->IsGameGiftWrapped(fileInfo);
+    if (wrapped)
     {
-        const char16_t* gameTitle = internalFileInfo->GetGameTitle();
-        if (gameTitle && gameTitle[0] != 0)
-        {
-            listItemView->SetGameTitle(gameTitle);
-            fileNameAsTitle = false;
-        }
+        icon = _themeFileIconFactory->CreateGiftIcon();
     }
-    if (fileNameAsTitle && _romBrowserController->GetAppSettings().cleanFilenames &&
-        fileInfo.GetFileType()->GetClassification() != FileTypeClassification::Folder)
+    if (wrapped && icon)
     {
-        char cleanName[128];
-        StringUtil::CleanRomDisplayName(cleanName, fileInfo.GetFileName(), sizeof(cleanName));
-        listItemView->SetFileName(cleanName, true);
+        listItemView->SetGameTitle(u"New Gift!\nTap or Press A to Unwrap");
     }
     else
     {
-        listItemView->SetFileName(fileInfo.GetFileName(), fileNameAsTitle);
+        bool fileNameAsTitle = true;
+        if (internalFileInfo)
+        {
+            const char16_t* gameTitle = internalFileInfo->GetGameTitle();
+            if (gameTitle && gameTitle[0] != 0)
+            {
+                listItemView->SetGameTitle(gameTitle);
+                fileNameAsTitle = false;
+            }
+        }
+        if (fileNameAsTitle && _romBrowserController->GetAppSettings().cleanFilenames &&
+            fileInfo.GetFileType()->GetClassification() != FileTypeClassification::Folder)
+        {
+            char cleanName[128];
+            StringUtil::CleanRomDisplayName(cleanName, fileInfo.GetFileName(), sizeof(cleanName));
+            listItemView->SetFileName(cleanName, true);
+        }
+        else
+        {
+            listItemView->SetFileName(fileInfo.GetFileName(), fileNameAsTitle);
+        }
     }
-    auto icon = internalFileInfo ? internalFileInfo->CreateGameIcon() : nullptr;
+    if (!icon)
+    {
+        icon = internalFileInfo ? internalFileInfo->CreateGameIcon() : nullptr;
+    }
     if (!icon)
     {
         icon = fileInfo.GetFileType()->CreateFileIcon("", _themeFileIconFactory);

@@ -7,7 +7,18 @@
 #include "romBrowser/FileType/NullFileTypeProvider.h"
 #include "BgmService.h"
 
-void BgmService::RefreshTrackList()
+BgmService::BgmService(
+    std::unique_ptr<IAudioStreamPlayer> audioStreamPlayer,
+    IAppSettingsService& appSettingsService,
+    RandomGenerator& randomGenerator)
+    : _audioStreamPlayer(std::move(audioStreamPlayer))
+    , _appSettingsService(appSettingsService)
+    , _randomGenerator(randomGenerator)
+{
+    rtos_createMutex(&_mutex);
+}
+
+void BgmService::RefreshTrackListUnlocked()
 {
     _tracks.clear();
     TCHAR dirBuffer[128];
@@ -29,7 +40,7 @@ void BgmService::RefreshTrackList()
     }
 }
 
-bool BgmService::StartBgm(const TCHAR* filePath)
+bool BgmService::StartBgmUnlocked(const TCHAR* filePath)
 {
     auto stream = std::make_unique<BcstmAudioStream>();
     if (!stream->Open(filePath))
@@ -39,58 +50,93 @@ bool BgmService::StartBgm(const TCHAR* filePath)
     return _isPlaying;
 }
 
-void BgmService::StartBgmFromConfig()
-{
-    if (!_appSettingsService.GetAppSettings().bgmEnabled)
-    {
-        StopBgm();
-        return;
-    }
-    RefreshTrackList();
-    if (_tracks.empty())
-    {
-        StopBgm();
-        return;
-    }
-    _currentTrackIndex = _randomGenerator.NextU32(_tracks.size());
-    if (!StartBgm(_tracks[_currentTrackIndex].GetString()))
-    {
-        StopBgm();
-    }
-}
-
-void BgmService::StopBgm()
+void BgmService::StopBgmUnlocked()
 {
     _audioStreamPlayer->StopPlayback();
     _isPlaying = false;
 }
 
+bool BgmService::StartBgm(const TCHAR* filePath)
+{
+    rtos_lockMutex(&_mutex);
+    bool result = StartBgmUnlocked(filePath);
+    rtos_unlockMutex(&_mutex);
+    return result;
+}
+
+void BgmService::StartBgmFromConfig()
+{
+    rtos_lockMutex(&_mutex);
+    if (!_appSettingsService.GetAppSettings().bgmEnabled)
+    {
+        StopBgmUnlocked();
+        rtos_unlockMutex(&_mutex);
+        return;
+    }
+    RefreshTrackListUnlocked();
+    if (_tracks.empty())
+    {
+        StopBgmUnlocked();
+        rtos_unlockMutex(&_mutex);
+        return;
+    }
+    _currentTrackIndex = _randomGenerator.NextU32(_tracks.size());
+    if (!StartBgmUnlocked(_tracks[_currentTrackIndex].GetString()))
+    {
+        StopBgmUnlocked();
+    }
+    rtos_unlockMutex(&_mutex);
+}
+
+void BgmService::StopBgm()
+{
+    rtos_lockMutex(&_mutex);
+    StopBgmUnlocked();
+    rtos_unlockMutex(&_mutex);
+}
+
+bool BgmService::IsPlaying() const
+{
+    rtos_lockMutex(&_mutex);
+    bool playing = _isPlaying;
+    rtos_unlockMutex(&_mutex);
+    return playing;
+}
+
 void BgmService::TogglePlayback()
 {
+    rtos_lockMutex(&_mutex);
     if (_isPlaying)
     {
-        StopBgm();
+        StopBgmUnlocked();
+        rtos_unlockMutex(&_mutex);
         return;
     }
     if (_tracks.empty())
     {
-        StartBgmFromConfig();
-        return;
+        RefreshTrackListUnlocked();
     }
-    StartBgm(_tracks[_currentTrackIndex % _tracks.size()].GetString());
+    if (!_tracks.empty())
+    {
+        StartBgmUnlocked(_tracks[_currentTrackIndex % _tracks.size()].GetString());
+    }
+    rtos_unlockMutex(&_mutex);
 }
 
 void BgmService::NextTrack()
 {
+    rtos_lockMutex(&_mutex);
     if (_tracks.empty())
     {
-        RefreshTrackList();
+        RefreshTrackListUnlocked();
     }
     if (_tracks.empty())
     {
-        StopBgm();
+        StopBgmUnlocked();
+        rtos_unlockMutex(&_mutex);
         return;
     }
     _currentTrackIndex = (_currentTrackIndex + 1) % _tracks.size();
-    StartBgm(_tracks[_currentTrackIndex].GetString());
+    StartBgmUnlocked(_tracks[_currentTrackIndex].GetString());
+    rtos_unlockMutex(&_mutex);
 }

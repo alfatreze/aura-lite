@@ -36,13 +36,17 @@ public:
 
         Rectangle GetBounds() const override
         {
-            return Rectangle(_position, 152, 18);
+            return Rectangle(_position, 152, 16);
         }
 
         void SetText(const char* text) { _label->SetText(text); }
         void SetText(const char16_t* text) { _label->SetText(text); }
         void SetIconVramOffset(u32 vramOffset) { _iconVramOffset = vramOffset; }
-        void SetSelectorVramOffset(u32 vramOffset) { _selectorVramOffset = vramOffset; }
+        void SetSelectorVramOffset(u32 capVramOffset, u32 midVramOffset)
+        {
+            _selectorCapVramOffset = capVramOffset;
+            _selectorMidVramOffset = midVramOffset;
+        }
         void SetAccentText(bool accent) { _accentText = accent; }
         void SetAction(action_t action, void* arg)
         {
@@ -58,7 +62,8 @@ public:
     private:
         SharedPtr<Label2DView> _label;
         const MaterialColorScheme* _materialColorScheme;
-        u32 _selectorVramOffset = 0;
+        u32 _selectorCapVramOffset = 0;
+        u32 _selectorMidVramOffset = 0;
         u32 _iconVramOffset = 0xFFFFFFFF;
         action_t _action = nullptr;
         void* _actionArg = nullptr;
@@ -96,7 +101,7 @@ public:
     void RequestClose() override { Close(); }
 
 private:
-    static constexpr int MAX_ACTIONS = 7;
+    static constexpr int MAX_ACTIONS = 8;
 
     FileInfo _fileInfo;
     IRomBrowserController* _romBrowserController;
@@ -112,6 +117,7 @@ private:
     int _backupRowIdx = -1;
     int _cheatsRowIdx = -1;
     int _favoriteRowIdx = -1;
+    int _giftWrapRowIdx = -1;
     int _deleteRowIdx = -1;
     bool _deleteArmed = false;
     u32 _heartOutlineVramOffset = 0;

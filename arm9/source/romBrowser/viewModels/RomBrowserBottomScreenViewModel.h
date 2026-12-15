@@ -56,6 +56,38 @@ public:
         _romBrowserController->CycleLayout();
     }
 
+    void StepGridZoom(int delta)
+    {
+        _romBrowserController->StepGridZoom(delta);
+    }
+
+    void ShuffleThemeNow()
+    {
+        _romBrowserController->ShuffleThemeNow();
+    }
+
+    void OpenActivityLog()
+    {
+        _romBrowserController->OpenActivityLog();
+    }
+
+    void OpenSelectedGameNotes()
+    {
+        const FileInfo* ctx = nullptr;
+        const auto& vm = _romBrowserController->GetRomBrowserViewModel();
+        if (vm.IsValid())
+        {
+            int sel = vm->GetSelectedItem();
+            if (sel >= 0 && (u32)sel < vm->GetFileInfoManager().GetItemCount())
+            {
+                const auto& item = vm->GetFileInfoManager().GetItem(sel);
+                if (item.GetFileType()->GetClassification() != FileTypeClassification::Folder)
+                    ctx = &item;
+            }
+        }
+        _romBrowserController->OpenGameNotes(ctx);
+    }
+
     bool IsKioskMode() const
     {
         return _romBrowserController->GetAppSettings().kioskMode;

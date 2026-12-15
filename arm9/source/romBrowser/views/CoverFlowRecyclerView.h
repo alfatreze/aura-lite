@@ -2,6 +2,7 @@
 #include <array>
 #include "CoverFlowRecyclerViewBase.h"
 #include "animation/Animator.h"
+#include "animation/FlickVelocityTracker.h"
 
 class CoverFlowRecyclerView : public CoverFlowRecyclerViewBase
 {
@@ -31,10 +32,7 @@ private:
     bool _hasScrollStarted = false;
     fix32<12> _penDownScrollOffset = 0;
     int _lastTouchX = 0;
-    s16 _dragDeltas[4] = { 0, 0, 0, 0 };
-    u8 _dragDeltaCount = 0;
-    u8 _dragDeltaIdx = 0;
-    u8 _dragStaleFrames = 0;
+    FlickVelocityTracker _flickTracker;
 
     explicit CoverFlowRecyclerView() { }
 

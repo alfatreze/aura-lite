@@ -2,12 +2,6 @@
 #include <algorithm>
 #include <string.h>
 #include <nds/arm9/cache.h>
-#include <libtwl/dma/dmaNitro.h>
-#include <libtwl/gfx/gfx.h>
-#include <libtwl/gfx/gfxBackground.h>
-#include <libtwl/gfx/gfxWindow.h>
-#include <libtwl/mem/memVram.h>
-#include <libtwl/sys/sysPower.h>
 #include "core/mini-printf.h"
 #include "core/StringUtil.h"
 #include "fat/Directory.h"
@@ -16,14 +10,12 @@
 #include "services/process/ProcessManager.h"
 #include "App.h"
 #include "BitmapCanvas.h"
+#include "DualScreenBitmapDisplay.h"
 #include "ViewerRequest.h"
 #include "ImageViewerProcess.h"
 
 namespace
 {
-    constexpr u16 BG_BMP16_256x256_BASE0 = (1u << 14) | (1u << 7) | (1u << 2);
-    vu16* const MAIN_BG_VRAM = reinterpret_cast<vu16*>(0x06000000);
-    vu16* const SUB_BG_VRAM = reinterpret_cast<vu16*>(0x06200000);
     constexpr u32 MAX_DECODED_DIM = 512;
     constexpr int BAR_H = 16;
 
@@ -358,42 +350,19 @@ void ImageViewerProcess::RenderBottomScreen()
 
 void ImageViewerProcess::Run()
 {
-    mem_setVramAMapping(MEM_VRAM_AB_MAIN_BG_00000);
-    mem_setVramCMapping(MEM_VRAM_C_SUB_BG_00000);
-
     _topBackBuf = std::make_unique_for_overwrite<u16[]>(256 * 192);
     _bottomBackBuf = std::make_unique_for_overwrite<u16[]>(256 * 192);
 
     const char* initialPath = ViewerRequest::GetTargetPath();
     ScanSiblingBmps(initialPath);
     LoadBmp(initialPath);
-    _dirty = true;
+    ClampPan();
+    RenderTopScreen();
+    RenderBottomScreen();
+    _dirty = false;
 
-    VBlank::Wait();
-    sys_setMainEngineToBottomScreen();
-    REG_DISPCNT = (1u << 16) | 5 | (1u << 11);
-    REG_DISPCNT_SUB = (1u << 16) | 5 | (1u << 11);
-    REG_BG3CNT = BG_BMP16_256x256_BASE0;
-    REG_BG3CNT_SUB = BG_BMP16_256x256_BASE0;
-    REG_BG3PA = 0x100;
-    REG_BG3PB = 0;
-    REG_BG3PC = 0;
-    REG_BG3PD = 0x100;
-    REG_BG3X = 0;
-    REG_BG3Y = 0;
-    REG_BG3PA_SUB = 0x100;
-    REG_BG3PB_SUB = 0;
-    REG_BG3PC_SUB = 0;
-    REG_BG3PD_SUB = 0x100;
-    REG_BG3X_SUB = 0;
-    REG_BG3Y_SUB = 0;
-    REG_WININ = 0;
-    REG_WINOUT = 0;
-    REG_BLDCNT = 0;
-    REG_BLDCNT_SUB = 0;
-    REG_MASTER_BRIGHT = 0;
-    REG_MASTER_BRIGHT_SUB = 0;
-
+    DualScreenBitmapDisplay display;
+    display.Initialize(_topBackBuf.get(), _bottomBackBuf.get());
     gUiSoundService.Play(UiSound::Confirm);
 
     while (!_exit)
@@ -405,8 +374,7 @@ void ImageViewerProcess::Run()
             ClampPan();
             RenderTopScreen();
             RenderBottomScreen();
-            dma_ntrCopy32(3, _bottomBackBuf.get(), MAIN_BG_VRAM, 256 * 192 * 2);
-            dma_ntrCopy32(3, _topBackBuf.get(), SUB_BG_VRAM, 256 * 192 * 2);
+            display.Present(_topBackBuf.get(), _bottomBackBuf.get());
             _dirty = false;
         }
 
@@ -469,8 +437,7 @@ void ImageViewerProcess::Run()
         }
     }
 
-    REG_MASTER_BRIGHT = 0x4010;
-    REG_MASTER_BRIGHT_SUB = 0x4010;
+    display.FadeOut();
     gProcessManager.Goto<App>();
 }
 

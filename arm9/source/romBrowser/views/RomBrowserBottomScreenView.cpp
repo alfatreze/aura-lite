@@ -1,4 +1,5 @@
 #include "common.h"
+#include "core/mini-printf.h"
 #include "../viewModels/RomBrowserViewModel.h"
 #include "../views/IconGridItemView.h"
 #include "gui/GraphicsContext.h"
@@ -129,6 +130,7 @@ bool RomBrowserBottomScreenView::HandleInput(const InputProvider& inputProvider,
             auto& settings = controller->GetMutableAppSettings();
             settings.kioskMode = !settings.kioskMode;
             controller->SaveSettingsAsync();
+            controller->ShowToast(settings.kioskMode ? "Kiosk Lock: ON" : "Kiosk Lock: OFF");
             gUiSoundService.Play(UiSound::FavoriteToggle);
         }
         return true;
@@ -140,28 +142,66 @@ bool RomBrowserBottomScreenView::HandleInput(const InputProvider& inputProvider,
         if (_bgmService)
         {
             _bgmService->NextTrack();
+            if (_viewModel->GetRomBrowserViewModel().IsValid())
+                _viewModel->GetRomBrowserViewModel()->GetRomBrowserController()->ShowToast("BGM: Next Track");
             gUiSoundService.Play(UiSound::Confirm);
         }
         return true;
     }
 
-    if (lHeld)
+    if (lHeld && !rHeld)
     {
+        if (inputProvider.Triggered(InputKey::DpadUp))
+        {
+            _viewModel->StepGridZoom(-1);
+            return true;
+        }
+        if (inputProvider.Triggered(InputKey::DpadDown))
+        {
+            _viewModel->StepGridZoom(1);
+            return true;
+        }
         if (inputProvider.Triggered(InputKey::Y))
         {
-            sys_cycleBacklightLevel();
+            u8 maxLvl = 3;
+            u8 curLvl = sys_cycleBacklightLevel(&maxLvl);
+            if (_viewModel->GetRomBrowserViewModel().IsValid())
+            {
+                char msg[24];
+                mini_snprintf(msg, sizeof(msg), "Brightness %u/%u", curLvl + 1, maxLvl + 1);
+                _viewModel->GetRomBrowserViewModel()->GetRomBrowserController()->ShowToast(msg);
+            }
             gUiSoundService.Play(UiSound::ScrollTick);
             return true;
         }
+        if (inputProvider.Triggered(InputKey::X))
+        {
+            _viewModel->OpenSelectedGameNotes();
+            return true;
+        }
+        if (inputProvider.Triggered(InputKey::A))
+        {
+            _viewModel->OpenActivityLog();
+            return true;
+        }
+        if (inputProvider.Triggered(InputKey::Select))
+        {
+            _viewModel->ShowSearch();
+            return true;
+        }
+    }
+
+    if (rHeld && !lHeld)
+    {
         if (inputProvider.Triggered(InputKey::X))
         {
             if (_romBrowserView)
                 _romBrowserView->SelectRandomGame(focusManager);
             return true;
         }
-        if (inputProvider.Triggered(InputKey::Select))
+        if (inputProvider.Triggered(InputKey::Y))
         {
-            _viewModel->ShowSearch();
+            _viewModel->ShuffleThemeNow();
             return true;
         }
     }

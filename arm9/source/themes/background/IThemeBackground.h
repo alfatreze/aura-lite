@@ -27,6 +27,9 @@ public:
 
     /// @brief Optional runtime petal density update (0 = Off .. 3 = Abundant).
     virtual void SetPetalDensity(u8 density) { (void)density; }
+
+    /// @brief Applies a gentle interactive breeze impulse to ambient background particles.
+    virtual void AddWindImpulse(s16 deltaPx) { (void)deltaPx; }
 };
 
 inline IThemeBackground::~IThemeBackground() { }

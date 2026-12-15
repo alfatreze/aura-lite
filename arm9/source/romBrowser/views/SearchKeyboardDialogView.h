@@ -47,6 +47,8 @@ private:
 
     int _focusedKey = 0;
     int _pressedKey = -1; // 0..27 = key, 100 = CLR, 101 = OK
+    u32 _keyCap21VramOffset = 0;
+    u32 _keyCap32VramOffset = 0;
     int _lastQueryVersion = -1;
     int _queryVersion = 0;
 

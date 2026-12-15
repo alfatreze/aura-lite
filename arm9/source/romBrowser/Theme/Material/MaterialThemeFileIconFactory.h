@@ -4,6 +4,7 @@
 #include "MaterialGenericFileIcon.h"
 #include "MaterialNdsFileIcon.h"
 #include "MaterialThemeFileIcon.h"
+#include "romBrowser/views/GiftBoxIcon.h"
 
 class MaterialColorScheme;
 class IFontRepository;
@@ -33,6 +34,11 @@ public:
     std::unique_ptr<FileIcon> CreateThemeFileIcon() const override
     {
         return std::make_unique<MaterialThemeFileIcon>(_materialColorScheme, _fontRepository);
+    }
+
+    std::unique_ptr<FileIcon> CreateGiftIcon() const override
+    {
+        return std::make_unique<GiftBoxIcon>(_materialColorScheme);
     }
 
 private:

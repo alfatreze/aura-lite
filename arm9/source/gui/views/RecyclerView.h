@@ -98,6 +98,11 @@ public:
         _swipeLeftArg = arg;
     }
 
+    void SetMaxRows(int maxRows) override
+    {
+        _maxRows = maxRows;
+    }
+
 private:
     struct ViewPoolEntry
     {
@@ -110,6 +115,7 @@ private:
     Mode _mode;
     int _rows;
     int _columns;
+    int _maxRows = 0;
     std::unique_ptr<ViewPoolEntry[]> _viewPool;
     u32 _viewPoolFreeCount;
     u32 _viewPoolTotalCount;
@@ -133,6 +139,7 @@ private:
     bool _scrollbarDragging = false;
     int _scrollbarIdleFrames = 45;
     int _scrollbarAlpha = 8;
+    int _lastTickSlot = 0;
     Rgb<5, 5, 5> _scrollbarTrackColor = Rgb<5, 5, 5>(14, 12, 16);
     Rgb<5, 5, 5> _scrollbarThumbColor = Rgb<5, 5, 5>(30, 17, 23);
     swipe_left_callback_t _swipeLeftCallback = nullptr;

@@ -1,5 +1,6 @@
 #include "common.h"
 #include <algorithm>
+#include <vector>
 #include <libtwl/mem/memVram.h>
 #include <libtwl/gfx/gfx.h>
 #include <libtwl/gfx/gfxOam.h>
@@ -14,6 +15,9 @@
 #include "themes/material/MaterialColorSchemeFactory.h"
 #include "core/math/ColorConverter.h"
 #include "core/math/RgbMixer.h"
+#include "core/mini-printf.h"
+#include "core/String.h"
+#include "fat/Directory.h"
 #include "gui/GraphicsContext.h"
 #include "romBrowser/views/ChipView.h"
 #include "picoLoaderBootstrap.h"
@@ -29,11 +33,15 @@
 #include "bgm/UiSoundService.h"
 #include "themes/ThemeInfoFactory.h"
 #include "themes/ThemeFactory.h"
+#include "themes/sakura/SakuraColorPalette.h"
 #include "gui/Gx.h"
 #include "splashTop.h"
 #include "App.h"
 
 #define SPLASH_FRAMES       44
+
+static bool sSplashShown = false;
+static bool sBootShuffleSavePending = false;
 
 App::App(IAppSettingsService& appSettingsService, IBgmService& bgmService)
     : _mainObjPltt(GFX_PLTT_OBJ_MAIN)
@@ -70,47 +78,45 @@ void App::InitVramMapping() const
 
 void App::DisplaySplashScreen() const
 {
-    dma_ntrCopy32(3, splashTopTiles, GFX_BG_SUB, splashTopTilesLen);
-    dma_ntrCopy32(3, splashTopMap, (u8*)GFX_BG_SUB + 0x3000, splashTopMapLen);
-    mem_setVramHMapping(MEM_VRAM_H_LCDC);
-    dma_ntrCopy32(3, splashTopPal, (void*)0x0689A000, splashTopPalLen);
-    mem_setVramHMapping(MEM_VRAM_H_SUB_BG_EXT_PLTT_SLOT_0123);
+    if (!sSplashShown)
+    {
+        dma_ntrCopy32(3, splashTopTiles, GFX_BG_SUB, splashTopTilesLen);
+        dma_ntrCopy32(3, splashTopMap, (u8*)GFX_BG_SUB + 0x3000, splashTopMapLen);
+        mem_setVramHMapping(MEM_VRAM_H_LCDC);
+        dma_ntrCopy32(3, splashTopPal, (void*)0x0689A000, splashTopPalLen);
+        mem_setVramHMapping(MEM_VRAM_H_SUB_BG_EXT_PLTT_SLOT_0123);
 
-    VBlank::Wait();
+        VBlank::Wait();
 
-    sys_setMainEngineToBottomScreen();
-    REG_DISPCNT_SUB = 0x40211015;
-    REG_BG1HOFS_SUB = 0;
-    REG_BG1VOFS_SUB = 0;
-    REG_BG1CNT_SUB = 0x0680;
-    REG_DISPCNT_SUB |= 1 << 9;
-    REG_BLDCNT_SUB = 0x3D42;
-    REG_BLDALPHA_SUB = 0x10;
-    REG_MASTER_BRIGHT_SUB = 0;
+        sys_setMainEngineToBottomScreen();
+        REG_DISPCNT_SUB = 0x40211015;
+        REG_BG1HOFS_SUB = 0;
+        REG_BG1VOFS_SUB = 0;
+        REG_BG1CNT_SUB = 0x0680;
+        REG_DISPCNT_SUB |= 1 << 9;
+        REG_BLDCNT_SUB = 0x3D42;
+        REG_BLDALPHA_SUB = 0x10;
+        REG_MASTER_BRIGHT_SUB = 0;
+    }
+    else
+    {
+        VBlank::Wait();
+        sys_setMainEngineToBottomScreen();
+        REG_DISPCNT_SUB = 0x40211015;
+        REG_BLDCNT_SUB = 0;
+        REG_MASTER_BRIGHT = 0x4010;
+        REG_MASTER_BRIGHT_SUB = 0x4010;
+    }
 }
 
 void App::ApplySakuraThemeCustomization(bool liveUpdate)
 {
-    static constexpr Rgb<8, 8, 8> ACCENT_COLORS[6] =
-    {
-        Rgb<8, 8, 8>(255, 141, 184), // 0: fallback (unused; uses theme default)
-        Rgb<8, 8, 8>(255, 141, 184), // 1: Sakura Pink
-        Rgb<8, 8, 8>(140, 158, 255), // 2: Midnight Indigo
-        Rgb<8, 8, 8>(134, 214, 158), // 3: Matcha Green
-        Rgb<8, 8, 8>(255, 184, 108), // 4: Sunset Amber
-        Rgb<8, 8, 8>(110, 180, 255)  // 5: Classic DS Cobalt
-    };
-
     const auto& s = _appSettingsService.GetAppSettings();
     gUiSoundService.SetEnabled(s.uiSoundsEnabled);
 
-    Rgb<8, 8, 8> primary = (s.accentPreset > 0 && s.accentPreset < 6)
-        ? ACCENT_COLORS[s.accentPreset]
-        : _theme->GetDefaultPrimaryColor();
-    bool darkMode = (s.darkModeOverride == 1)
-        ? true
-        : ((s.darkModeOverride == 2) ? false : _theme->GetDefaultDarkMode());
-
+    Rgb<8, 8, 8> primary;
+    bool darkMode = false;
+    SakuraColorPalette::Resolve(s, *_theme, primary, darkMode);
     _theme->UpdateColorScheme(primary, darkMode);
 
     if (_bottomBackground)
@@ -143,6 +149,51 @@ void App::UpdateMainBgPalettes() const
 
 void App::LoadTheme()
 {
+    if (!sSplashShown)
+    {
+        AppSettingsGuard lock(&_appSettingsService);
+        auto& settings = _appSettingsService.GetAppSettings();
+        if (settings.themeShuffleMode == 1)
+        {
+            u32 range = static_cast<u32>(SakuraColorPalette::PRESET_COUNT - 1);
+            u8 next = static_cast<u8>(1 + gRandomGenerator->NextU32(range));
+            if (next == settings.accentPreset && range > 1)
+                next = static_cast<u8>(1 + (next % range));
+            if (next != settings.accentPreset)
+            {
+                settings.accentPreset = next;
+                sBootShuffleSavePending = true;
+            }
+        }
+        else if (settings.themeShuffleMode == 2)
+        {
+            std::vector<String<char, 64>> themes;
+            Directory dir;
+            if (dir.Open("/_pico/themes") == FR_OK)
+            {
+                FILINFO fi;
+                while (themes.size() < 16 && dir.Read(&fi) == FR_OK && fi.fname[0] != 0)
+                {
+                    if ((fi.fattrib & AM_DIR) == 0 || fi.fname[0] == '.')
+                        continue;
+                    char probe[128];
+                    mini_snprintf(probe, sizeof(probe), "/_pico/themes/%s/theme.json", fi.fname);
+                    FILINFO dummy;
+                    if (f_stat(probe, &dummy) == FR_OK)
+                        themes.emplace_back(fi.fname);
+                }
+            }
+            if (themes.size() >= 2)
+            {
+                u32 pick = gRandomGenerator->NextU32(static_cast<u32>(themes.size()));
+                if (strcasecmp(themes[pick].GetString(), settings.theme.GetString()) == 0)
+                    pick = (pick + 1) % themes.size();
+                settings.theme = themes[pick];
+                sBootShuffleSavePending = true;
+            }
+        }
+    }
+
     ThemeInfoFactory themeInfoFactory;
     auto themeInfo = themeInfoFactory.CreateFromThemeFolder(_appSettingsService.GetAppSettings().theme);
     if (!themeInfo)
@@ -226,6 +277,11 @@ void App::Run()
 
     _ioTaskQueue.Enqueue([this] (const vu8& cancelRequested)
     {
+        if (sBootShuffleSavePending)
+        {
+            sBootShuffleSavePending = false;
+            _appSettingsService.Save();
+        }
         _bgmService.StartBgmFromConfig();
         return TaskResult<void>::Completed();
     });
@@ -235,9 +291,10 @@ void App::Run()
         _romBrowserController.TryQuickBootLastGame();
     }
 
-    _fadeAnimator = Animator(16, 0, 16, &md::sys::motion::easing::linear);
+    _fadeAnimator = Animator(16, 0, sSplashShown ? 10 : 16, &md::sys::motion::easing::linear);
 
     MainLoop();
+    sSplashShown = true;
 
     _bgmService.StopBgm();
     rtos_disableIrqMask(RTOS_IRQ_VCOUNT);
@@ -247,7 +304,9 @@ void App::Run()
 void App::MainLoop()
 {
     bool fadeIn = true;
-    int fadeWaitFrames = SPLASH_FRAMES;
+    const bool returningFast = sSplashShown;
+    sSplashShown = true;
+    int fadeWaitFrames = returningFast ? 0 : SPLASH_FRAMES;
     while (true)
     {
         Update();
@@ -281,11 +340,19 @@ void App::MainLoop()
                     REG_BLDCNT_SUB = 0;
                     REG_DISPCNT_SUB &= ~(1 << 9);
                     REG_MASTER_BRIGHT = 0;
+                    REG_MASTER_BRIGHT_SUB = 0;
                 }
                 else
                 {
                     int fade = _fadeAnimator.GetValue();
-                    REG_BLDALPHA_SUB = ((16 - fade) << 8) | fade;
+                    if (!returningFast)
+                    {
+                        REG_BLDALPHA_SUB = ((16 - fade) << 8) | fade;
+                    }
+                    else
+                    {
+                        REG_MASTER_BRIGHT_SUB = 0x4000 | fade;
+                    }
                     REG_MASTER_BRIGHT = 0x4000 | fade;
                 }
             }
@@ -669,6 +736,12 @@ void App::HandleInput()
         && _inputRepeater.GetCurrentTouchPoint(touchPoint))
     {
         // pen move
+        if (_bottomBackground && !_dialogPresenter.IsBottomSheetVisible())
+        {
+            s16 windDelta = static_cast<s16>((touchPoint.x - _lastTouchPoint.x) + ((touchPoint.y - _lastTouchPoint.y) / 2));
+            if (windDelta != 0)
+                _bottomBackground->AddWindImpulse(windDelta);
+        }
         if (_dialogPresenter.IsBottomSheetVisible())
         {
             _dialogPresenter.HandlePenMove(touchPoint, _focusManager);

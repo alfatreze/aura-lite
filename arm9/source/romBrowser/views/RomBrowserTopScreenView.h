@@ -53,6 +53,10 @@ private:
     u8 _calYearRendered = 0;
     bool _calendarUploaded = false;
     bool _calendarReady = false;
+    bool _showingToast = false;
+    u16 _coverAnimFrame = 0;
+    u8 _coverPopFrames = 0;
+    char _lastPathHudText[48] = "";
     std::unique_ptr<u8[]> _pendingCalendarBitmap;
     u16 _pendingCalendarPalette[256] alignas(32) { };
 

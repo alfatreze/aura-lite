@@ -2,8 +2,10 @@
 #include "core/mini-printf.h"
 #include "core/math/RgbMixer.h"
 #include "gui/GraphicsContext.h"
+#include "gui/RoundedPillTiles.h"
 #include "gui/VramContext.h"
 #include "gui/IVramManager.h"
+#include "gui/palette/GradientPalette.h"
 #include "hGridIcon.h"
 #include "vGridIcon.h"
 #include "bannerListIcon.h"
@@ -16,17 +18,20 @@
 #include "../IRomBrowserController.h"
 #include "gui/input/InputProvider.h"
 #include "themes/material/MaterialColorScheme.h"
+#include "themes/sakura/SakuraColorPalette.h"
 #include "themes/IFontRepository.h"
 #include "systemIpc.h"
 #include "DisplaySettingsBottomSheetView.h"
 
 namespace
 {
-    constexpr int TITLE_LABEL_X = 16;
+    constexpr int TITLE_LABEL_X = 14;
     constexpr int TITLE_LABEL_Y = 10;
 
-    constexpr int SLOT2_BUTTON_X = 176;
-    constexpr int THEME_BUTTON_X = 212;
+    constexpr int SLOT2_BUTTON_X = 112;
+    constexpr int NOTES_BUTTON_X = 146;
+    constexpr int ACTIVITY_BUTTON_X = 180;
+    constexpr int THEME_BUTTON_X = 214;
     constexpr int HEADER_BUTTON_Y = 2;
 
     constexpr int LAYOUT_LABEL_X = 16;
@@ -58,31 +63,96 @@ namespace
         u8 row;
     };
 
-    // 3 rows below Sorting with >= 3 px vertical gaps (all inside y+94..y+150)
-    constexpr ChipLayout CHIP_LAYOUTS[9] =
+    // 4x3 grid below Sorting with >= 3 px vertical gaps (all inside y+94..y+148)
+    constexpr ChipLayout CHIP_LAYOUTS[12] =
     {
-        {  14,  94, 118, 0 }, // 0: Accent
-        { 138,  94, 104, 0 }, // 1: Mode
-        {  14, 113,  74, 1 }, // 2: Petals
-        {  92, 113,  72, 1 }, // 3: Bright
-        { 168, 113,  74, 1 }, // 4: SFX
-        {  14, 132,  58, 2 }, // 5: BGM
-        {  76, 132,  56, 2 }, // 6: Clean
-        { 136, 132,  50, 2 }, // 7: Cal
-        { 190, 132,  54, 2 }  // 8: Lock
+        {  14,  94, 56, 0 }, // 0: Accent Color
+        {  74,  94, 54, 0 }, // 1: Dark/Light Mode
+        { 132,  94, 54, 0 }, // 2: Theme Shuffle
+        { 190,  94, 52, 0 }, // 3: 3DS Grid Zoom (1/2/3 rows)
+        {  14, 113, 56, 1 }, // 4: 3DS Gift Wrap Mode
+        {  74, 113, 54, 1 }, // 5: Petal Density
+        { 132, 113, 54, 1 }, // 6: Backlight Brightness
+        { 190, 113, 52, 1 }, // 7: UI Sound FX
+        {  14, 132, 56, 2 }, // 8: BGM
+        {  74, 132, 54, 2 }, // 9: Clean Names
+        { 132, 132, 54, 2 }, // 10: Calendar
+        { 190, 132, 52, 2 }  // 11: Kiosk Lock
     };
 
-    constexpr const char* ACCENT_NAMES[6] = { "Theme", "Sakura", "Indigo", "Matcha", "Amber", "Cobalt" };
-    constexpr const char* MODE_NAMES[3]   = { "Auto", "Dark", "Light" };
-    constexpr const char* PETAL_NAMES[4]  = { "Off", "Low", "Med", "High" };
+    void setPixel16(u8* tiles, int x, int y, u8 val)
+    {
+        if (x < 0 || x >= 16 || y < 0 || y >= 16)
+            return;
+        int tx = x >> 3;
+        int ty = y >> 3;
+        int lx = x & 7;
+        int ly = y & 7;
+        int idx = (ty * 2 + tx) * 32 + ly * 4 + (lx >> 1);
+        if (lx & 1)
+            tiles[idx] = static_cast<u8>((tiles[idx] & 0x0F) | ((val & 0x0F) << 4));
+        else
+            tiles[idx] = static_cast<u8>((tiles[idx] & 0xF0) | (val & 0x0F));
+    }
+
+    void buildNotesIcon16x16(u8* tiles)
+    {
+        memset(tiles, 0, 128);
+        for (int y = 2; y <= 13; ++y)
+        {
+            setPixel16(tiles, 3, y, 15);
+            setPixel16(tiles, 12, y, 15);
+        }
+        for (int x = 3; x <= 12; ++x)
+        {
+            setPixel16(tiles, x, 2, 15);
+            setPixel16(tiles, x, 13, 15);
+        }
+        for (int x = 5; x <= 10; ++x)
+        {
+            setPixel16(tiles, x, 5, 11);
+            setPixel16(tiles, x, 8, 11);
+            setPixel16(tiles, x, 11, 11);
+        }
+        // Small pencil tip accent on bottom-right
+        setPixel16(tiles, 10, 10, 15);
+        setPixel16(tiles, 11, 9, 15);
+        setPixel16(tiles, 12, 8, 15);
+    }
+
+    void buildActivityIcon16x16(u8* tiles)
+    {
+        memset(tiles, 0, 128);
+        for (int x = 2; x <= 13; ++x)
+            setPixel16(tiles, x, 13, 11);
+        for (int y = 7; y <= 12; ++y)
+            for (int x = 2; x <= 4; ++x)
+                setPixel16(tiles, x, y, 13);
+        for (int y = 3; y <= 12; ++y)
+            for (int x = 6; x <= 8; ++x)
+                setPixel16(tiles, x, y, 15);
+        for (int y = 5; y <= 12; ++y)
+            for (int x = 10; x <= 12; ++x)
+                setPixel16(tiles, x, y, 14);
+    }
 }
 
 DisplaySettingsBottomSheetView::DisplaySettingsBottomSheetView(
     DisplaySettingsViewModel* viewModel, const MaterialColorScheme* materialColorScheme,
     const IFontRepository* fontRepository)
     : _viewModel(viewModel)
-    , _titleLabel(Label2DView::CreateShared(148, 16, 25, fontRepository->GetFont(FontType::Medium11)))
+    , _titleLabel(Label2DView::CreateShared(94, 16, 18, fontRepository->GetFont(FontType::Medium11)))
     , _slot2Button(IconButton2DView::CreateShared(
+        IconButtonView::Type::Standard,
+        IconButtonView::State::NoToggle,
+        md::sys::color::inverseOnSurface,
+        materialColorScheme))
+    , _notesButton(IconButton2DView::CreateShared(
+        IconButtonView::Type::Standard,
+        IconButtonView::State::NoToggle,
+        md::sys::color::inverseOnSurface,
+        materialColorScheme))
+    , _activityButton(IconButton2DView::CreateShared(
         IconButtonView::Type::Standard,
         IconButtonView::State::NoToggle,
         md::sys::color::inverseOnSurface,
@@ -99,7 +169,7 @@ DisplaySettingsBottomSheetView::DisplaySettingsBottomSheetView(
 {
     _brightness = sys_getBacklightLevel(&_maxBrightness);
 
-    _titleLabel->SetText(u"Display & Sakura");
+    _titleLabel->SetText(u"Sakura");
     AddChildTail(_titleLabel.GetPointer());
 
     if (_hasSlot2Gba)
@@ -110,6 +180,18 @@ DisplaySettingsBottomSheetView::DisplaySettingsBottomSheetView(
         }, this);
         AddChildTail(_slot2Button.GetPointer());
     }
+
+    _notesButton->SetAction([] (IconButtonView*, void* arg)
+    {
+        ((DisplaySettingsBottomSheetView*)arg)->_viewModel->OpenGameNotes();
+    }, this);
+    AddChildTail(_notesButton.GetPointer());
+
+    _activityButton->SetAction([] (IconButtonView*, void* arg)
+    {
+        ((DisplaySettingsBottomSheetView*)arg)->_viewModel->OpenActivityLog();
+    }, this);
+    AddChildTail(_activityButton.GetPointer());
 
     _themeButton->SetAction([] (IconButtonView*, void* arg)
     {
@@ -136,7 +218,7 @@ DisplaySettingsBottomSheetView::DisplaySettingsBottomSheetView(
 
     for (int i = 0; i < CHIP_COUNT; ++i)
     {
-        auto chip = Label2DView::CreateShared(CHIP_LAYOUTS[i].w, 16, 24, fontRepository->GetFont(FontType::Medium7_5));
+        auto chip = Label2DView::CreateShared(CHIP_LAYOUTS[i].w - 6, 16, 16, fontRepository->GetFont(FontType::Medium7_5));
         chip->SetEllipsisStyle(LabelView::EllipsisStyle::Ellipsis);
         _chipLabels[i] = std::move(chip);
         AddChildTail(_chipLabels[i].GetPointer());
@@ -202,6 +284,15 @@ void DisplaySettingsBottomSheetView::InitVram(const VramContext& vramContext)
         {
             _slot2Button->SetIconVramOffset(LoadIcon(*objVramManager, gamesIconTiles, gamesIconTilesLen));
         }
+
+        alignas(32) unsigned int notesTiles[128 / 4];
+        buildNotesIcon16x16(reinterpret_cast<u8*>(notesTiles));
+        _notesButton->SetIconVramOffset(LoadIcon(*objVramManager, notesTiles, sizeof(notesTiles)));
+
+        alignas(32) unsigned int actTiles[128 / 4];
+        buildActivityIcon16x16(reinterpret_cast<u8*>(actTiles));
+        _activityButton->SetIconVramOffset(LoadIcon(*objVramManager, actTiles, sizeof(actTiles)));
+
         _themeButton->SetIconVramOffset(LoadIcon(*objVramManager, themeIconTiles, themeIconTilesLen));
 
         _layoutOptions[0]->SetIconVramOffset(LoadIcon(*objVramManager, hGridIconTiles, hGridIconTilesLen));
@@ -212,6 +303,17 @@ void DisplaySettingsBottomSheetView::InitVram(const VramContext& vramContext)
         _sortOptions[0]->SetIconVramOffset(LoadIcon(*objVramManager, sortNameAscendingIconTiles, sortNameAscendingIconTilesLen));
         _sortOptions[1]->SetIconVramOffset(LoadIcon(*objVramManager, sortNameDescendingIconTiles, sortNameDescendingIconTilesLen));
         _sortOptions[2]->SetIconVramOffset(LoadIcon(*objVramManager, recentIconTiles, recentIconTilesLen));
+
+        alignas(32) u32 capBuf[RoundedPillTiles::TILE32x16_BYTES / 4];
+        alignas(32) u32 midBuf[RoundedPillTiles::TILE32x16_BYTES / 4];
+        alignas(32) u32 unusedKey[RoundedPillTiles::TILE32x16_BYTES / 4];
+        RoundedPillTiles::BuildSmallPill16(capBuf, midBuf, unusedKey);
+
+        _chipCapVramOffset = objVramManager->Alloc(RoundedPillTiles::TILE32x16_BYTES);
+        dma_ntrCopy32(3, capBuf, objVramManager->GetVramAddress(_chipCapVramOffset), RoundedPillTiles::TILE32x16_BYTES);
+
+        _chipMidVramOffset = objVramManager->Alloc(RoundedPillTiles::TILE32x16_BYTES);
+        dma_ntrCopy32(3, midBuf, objVramManager->GetVramAddress(_chipMidVramOffset), RoundedPillTiles::TILE32x16_BYTES);
     }
 }
 
@@ -237,16 +339,19 @@ void DisplaySettingsBottomSheetView::ActivateChip(int idx)
     {
         case 0: _viewModel->CycleAccentPreset(); break;
         case 1: _viewModel->CycleDarkModeOverride(); break;
-        case 2: _viewModel->CyclePetalDensity(); break;
-        case 3:
+        case 2: _viewModel->CycleThemeShuffle(); break;
+        case 3: _viewModel->CycleGridZoom(); break;
+        case 4: _viewModel->ToggleGiftWrapMode(); break;
+        case 5: _viewModel->CyclePetalDensity(); break;
+        case 6:
             _brightness = sys_cycleBacklightLevel(&_maxBrightness);
             gUiSoundService.Play(UiSound::ScrollTick);
             break;
-        case 4: _viewModel->ToggleUiSounds(); break;
-        case 5: _viewModel->ToggleBgm(); break;
-        case 6: _viewModel->ToggleCleanFilenames(); break;
-        case 7: _viewModel->ToggleShowCalendar(); break;
-        case 8: _viewModel->ToggleKioskMode(); break;
+        case 7: _viewModel->ToggleUiSounds(); break;
+        case 8: _viewModel->ToggleBgm(); break;
+        case 9: _viewModel->ToggleCleanFilenames(); break;
+        case 10: _viewModel->ToggleShowCalendar(); break;
+        case 11: _viewModel->ToggleKioskMode(); break;
         default: break;
     }
     RefreshChipTexts(true);
@@ -254,47 +359,63 @@ void DisplaySettingsBottomSheetView::ActivateChip(int idx)
 
 void DisplaySettingsBottomSheetView::RefreshChipTexts(bool force)
 {
+    static constexpr const char* SHORT_ACCENTS[6] = { "Thm", "Sak", "Ind", "Mat", "Amb", "Cob" };
+    static constexpr const char* SHORT_MODES[3] = { "Auto", "Dark", "Lite" };
+    static constexpr const char* SHORT_SHUF[3] = { "Off", "Col", "Thm" };
+
     const auto& s = _viewModel->GetAppSettings();
     u32 sig = (static_cast<u32>(s.accentPreset & 7))
         | (static_cast<u32>(s.darkModeOverride & 3) << 3)
-        | (static_cast<u32>(s.petalDensity & 3) << 5)
-        | (static_cast<u32>(_brightness & 7) << 7)
-        | (static_cast<u32>(s.uiSoundsEnabled ? 1 : 0) << 10)
-        | (static_cast<u32>(s.bgmEnabled ? 1 : 0) << 11)
-        | (static_cast<u32>(s.cleanFilenames ? 1 : 0) << 12)
-        | (static_cast<u32>(s.showCalendar ? 1 : 0) << 13)
-        | (static_cast<u32>(s.kioskMode ? 1 : 0) << 14);
+        | (static_cast<u32>(s.themeShuffleMode & 3) << 5)
+        | (static_cast<u32>(s.gridRows & 3) << 7)
+        | (static_cast<u32>(s.giftWrapMode ? 1 : 0) << 9)
+        | (static_cast<u32>(s.petalDensity & 3) << 10)
+        | (static_cast<u32>(_brightness & 7) << 12)
+        | (static_cast<u32>(s.uiSoundsEnabled ? 1 : 0) << 15)
+        | (static_cast<u32>(s.bgmEnabled ? 1 : 0) << 16)
+        | (static_cast<u32>(s.cleanFilenames ? 1 : 0) << 17)
+        | (static_cast<u32>(s.showCalendar ? 1 : 0) << 18)
+        | (static_cast<u32>(s.kioskMode ? 1 : 0) << 19);
     if (!force && sig == _chipRefreshSig)
         return;
     _chipRefreshSig = sig;
 
-    char buf[28];
-    mini_snprintf(buf, sizeof(buf), "Accent: %s", ACCENT_NAMES[s.accentPreset % 6]);
+    char buf[20];
+    mini_snprintf(buf, sizeof(buf), "Col:%s", SHORT_ACCENTS[s.accentPreset % 6]);
     _chipLabels[0]->SetText(buf);
 
-    mini_snprintf(buf, sizeof(buf), "Mode: %s", MODE_NAMES[s.darkModeOverride % 3]);
+    mini_snprintf(buf, sizeof(buf), "Mod:%s", SHORT_MODES[s.darkModeOverride % 3]);
     _chipLabels[1]->SetText(buf);
 
-    mini_snprintf(buf, sizeof(buf), "Petal:%s", PETAL_NAMES[s.petalDensity % 4]);
+    mini_snprintf(buf, sizeof(buf), "Shf:%s", SHORT_SHUF[s.themeShuffleMode % 3]);
     _chipLabels[2]->SetText(buf);
 
-    mini_snprintf(buf, sizeof(buf), "Lum:%u/%u", _brightness + 1, _maxBrightness + 1);
+    mini_snprintf(buf, sizeof(buf), "Zom:%uRw", s.gridRows);
     _chipLabels[3]->SetText(buf);
 
-    mini_snprintf(buf, sizeof(buf), "SFX:%s", s.uiSoundsEnabled ? "On" : "Off");
+    mini_snprintf(buf, sizeof(buf), "Gft:%s", s.giftWrapMode ? "On" : "Off");
     _chipLabels[4]->SetText(buf);
 
-    mini_snprintf(buf, sizeof(buf), "BGM:%s", s.bgmEnabled ? "On" : "Off");
+    mini_snprintf(buf, sizeof(buf), "Pet:%s", SakuraColorPalette::PETAL_NAMES[s.petalDensity % 4]);
     _chipLabels[5]->SetText(buf);
 
-    mini_snprintf(buf, sizeof(buf), "Cln:%s", s.cleanFilenames ? "On" : "Off");
+    mini_snprintf(buf, sizeof(buf), "Bri:%u/%u", _brightness + 1, _maxBrightness + 1);
     _chipLabels[6]->SetText(buf);
 
-    mini_snprintf(buf, sizeof(buf), "Cal:%s", s.showCalendar ? "On" : "Off");
+    mini_snprintf(buf, sizeof(buf), "SFX:%s", s.uiSoundsEnabled ? "On" : "Off");
     _chipLabels[7]->SetText(buf);
 
-    mini_snprintf(buf, sizeof(buf), "Ksk:%s", s.kioskMode ? "On" : "Off");
+    mini_snprintf(buf, sizeof(buf), "BGM:%s", s.bgmEnabled ? "On" : "Off");
     _chipLabels[8]->SetText(buf);
+
+    mini_snprintf(buf, sizeof(buf), "Cln:%s", s.cleanFilenames ? "On" : "Off");
+    _chipLabels[9]->SetText(buf);
+
+    mini_snprintf(buf, sizeof(buf), "Cal:%s", s.showCalendar ? "On" : "Off");
+    _chipLabels[10]->SetText(buf);
+
+    mini_snprintf(buf, sizeof(buf), "Lck:%s", s.kioskMode ? "On" : "Off");
+    _chipLabels[11]->SetText(buf);
 }
 
 void DisplaySettingsBottomSheetView::UpdateLabels()
@@ -304,7 +425,7 @@ void DisplaySettingsBottomSheetView::UpdateLabels()
     _sortingLabel->SetPosition(_position.x + SORTING_LABEL_X, _position.y + SORTING_LABEL_Y);
     for (int i = 0; i < CHIP_COUNT; ++i)
     {
-        _chipLabels[i]->SetPosition(_position.x + CHIP_LAYOUTS[i].x, _position.y + CHIP_LAYOUTS[i].y);
+        _chipLabels[i]->SetPosition(_position.x + CHIP_LAYOUTS[i].x + 4, _position.y + CHIP_LAYOUTS[i].y);
     }
 }
 
@@ -313,6 +434,8 @@ void DisplaySettingsBottomSheetView::Update()
     BottomSheetView::Update();
     if (_hasSlot2Gba)
         _slot2Button->SetPosition(_position.x + SLOT2_BUTTON_X, _position.y + HEADER_BUTTON_Y);
+    _notesButton->SetPosition(_position.x + NOTES_BUTTON_X, _position.y + HEADER_BUTTON_Y);
+    _activityButton->SetPosition(_position.x + ACTIVITY_BUTTON_X, _position.y + HEADER_BUTTON_Y);
     _themeButton->SetPosition(_position.x + THEME_BUTTON_X, _position.y + HEADER_BUTTON_Y);
     UpdateLabels();
     RefreshChipTexts(false);
@@ -363,6 +486,17 @@ void DisplaySettingsBottomSheetView::Draw(GraphicsContext& graphicsContext)
             bool hi = (i == _focusedChip || i == _pressedChip);
             _chipLabels[i]->SetBackgroundColor(hi ? chipHiBg : sheetBg);
             _chipLabels[i]->SetForegroundColor(hi ? _materialColorScheme->primary : _materialColorScheme->onSurface);
+
+            if (hi && _chipCapVramOffset != 0)
+            {
+                const auto& c = CHIP_LAYOUTS[i];
+                int cy = _position.y + c.y;
+                u32 pillPalRow = graphicsContext.GetPaletteManager().AllocRow(
+                    GradientPalette(chipHiBg, chipHiBg), cy, cy + 16);
+                RoundedPillTiles::DrawPill32x16(graphicsContext,
+                    _position.x + c.x, cy, c.w,
+                    _chipCapVramOffset, _chipMidVramOffset, pillPalRow);
+            }
         }
 
         BottomSheetView::Draw(graphicsContext);
@@ -428,8 +562,30 @@ SharedPtr<View> DisplaySettingsBottomSheetView::MoveFocus(const SharedPtr<View>&
     if (currentFocus.GetPointer() == _themeButton.GetPointer())
     {
         _focusedChip = -1;
+        if (direction == FocusMoveDirection::Left)
+            return _activityButton;
+        if (direction == FocusMoveDirection::Down)
+            return _layoutOptions[0];
+        return nullptr;
+    }
+    if (currentFocus.GetPointer() == _activityButton.GetPointer())
+    {
+        _focusedChip = -1;
+        if (direction == FocusMoveDirection::Left)
+            return _notesButton;
+        if (direction == FocusMoveDirection::Right)
+            return _themeButton;
+        if (direction == FocusMoveDirection::Down)
+            return _layoutOptions[0];
+        return nullptr;
+    }
+    if (currentFocus.GetPointer() == _notesButton.GetPointer())
+    {
+        _focusedChip = -1;
         if (direction == FocusMoveDirection::Left && _hasSlot2Gba)
             return _slot2Button;
+        if (direction == FocusMoveDirection::Right)
+            return _activityButton;
         if (direction == FocusMoveDirection::Down)
             return _layoutOptions[0];
         return nullptr;
@@ -438,7 +594,7 @@ SharedPtr<View> DisplaySettingsBottomSheetView::MoveFocus(const SharedPtr<View>&
     {
         _focusedChip = -1;
         if (direction == FocusMoveDirection::Right)
-            return _themeButton;
+            return _notesButton;
         if (direction == FocusMoveDirection::Down)
             return _layoutOptions[0];
         return nullptr;
@@ -557,6 +713,8 @@ void DisplaySettingsBottomSheetView::SetGraphics(
 {
     if (_hasSlot2Gba)
         _slot2Button->SetGraphics(iconButtonVramToken);
+    _notesButton->SetGraphics(iconButtonVramToken);
+    _activityButton->SetGraphics(iconButtonVramToken);
     _themeButton->SetGraphics(iconButtonVramToken);
     for (auto& layoutOption : _layoutOptions)
     {

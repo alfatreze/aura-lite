@@ -1,10 +1,16 @@
 #include "common.h"
 #include <algorithm>
 #include <string.h>
+#include <libtwl/dma/dmaNitro.h>
 #include "core/mini-printf.h"
 #include "core/StringUtil.h"
 #include "core/math/RgbMixer.h"
 #include "gui/GraphicsContext.h"
+#include "gui/IVramManager.h"
+#include "gui/OamBuilder.h"
+#include "gui/RoundedPillTiles.h"
+#include "gui/VramContext.h"
+#include "gui/palette/GradientPalette.h"
 #include "gui/input/InputProvider.h"
 #include "themes/IFontRepository.h"
 #include "themes/material/MaterialColorScheme.h"
@@ -75,6 +81,20 @@ SearchKeyboardDialogView::SearchKeyboardDialogView(IRomBrowserController* contro
 void SearchKeyboardDialogView::InitVram(const VramContext& vramContext)
 {
     BottomSheetView::InitVram(vramContext);
+    const auto objVramManager = vramContext.GetObjVramManager();
+    if (objVramManager)
+    {
+        alignas(32) u32 capBuf[RoundedPillTiles::TILE32x16_BYTES / 4];
+        alignas(32) u32 midBuf[RoundedPillTiles::TILE32x16_BYTES / 4];
+        alignas(32) u32 key21Buf[RoundedPillTiles::TILE32x16_BYTES / 4];
+        RoundedPillTiles::BuildSmallPill16(capBuf, midBuf, key21Buf);
+
+        _keyCap21VramOffset = objVramManager->Alloc(RoundedPillTiles::TILE32x16_BYTES);
+        dma_ntrCopy32(3, key21Buf, objVramManager->GetVramAddress(_keyCap21VramOffset), RoundedPillTiles::TILE32x16_BYTES);
+
+        _keyCap32VramOffset = objVramManager->Alloc(RoundedPillTiles::TILE32x16_BYTES);
+        dma_ntrCopy32(3, capBuf, objVramManager->GetVramAddress(_keyCap32VramOffset), RoundedPillTiles::TILE32x16_BYTES);
+    }
 }
 
 Rectangle SearchKeyboardDialogView::GetKeyRect(int keyIdx) const
@@ -205,6 +225,20 @@ void SearchKeyboardDialogView::Draw(GraphicsContext& graphicsContext)
         bool active = (i == _pressedKey || i == _focusedKey);
         _keyLabels[i]->SetBackgroundColor(active ? hiBg : sheetBg);
         _keyLabels[i]->SetForegroundColor(active ? _materialColorScheme->primary : _materialColorScheme->onSurface);
+
+        if (active && (_keyCap21VramOffset != 0 || _keyCap32VramOffset != 0))
+        {
+            const auto& k = KEYS[i];
+            int ky = _position.y + ROW_Y[k.row];
+            u32 capPalRow = graphicsContext.GetPaletteManager().AllocRow(
+                GradientPalette(hiBg, hiBg), ky, ky + 16);
+            u32 tileOff = (k.w <= 24) ? _keyCap21VramOffset : _keyCap32VramOffset;
+            auto oam = graphicsContext.GetOamManager().AllocOams(1);
+            OamBuilder::OamWithSize<32, 16>(_position.x + k.x, ky, tileOff >> 7)
+                .WithPalette16(capPalRow)
+                .WithPriority(graphicsContext.GetPriority())
+                .Build(oam[0]);
+        }
     }
 
     BottomSheetView::Draw(graphicsContext);

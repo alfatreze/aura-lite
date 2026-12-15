@@ -9,6 +9,8 @@
 #include "settings/SettingsProcess.h"
 #include "viewer/TextViewerProcess.h"
 #include "viewer/ImageViewerProcess.h"
+#include "viewer/GameNotesProcess.h"
+#include "viewer/ActivityLogProcess.h"
 #include "ProcessFactory.h"
 
 namespace di = boost::di;
@@ -41,3 +43,5 @@ REGISTER_PROCESS(PicoLoaderProcess);
 REGISTER_PROCESS(SettingsProcess);
 REGISTER_PROCESS(TextViewerProcess);
 REGISTER_PROCESS(ImageViewerProcess);
+REGISTER_PROCESS(GameNotesProcess);
+REGISTER_PROCESS(ActivityLogProcess);

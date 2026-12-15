@@ -1,4 +1,5 @@
 #include "common.h"
+#include "gui/RoundedPillTiles.h"
 #include <algorithm>
 #include <string.h>
 #include <nds/arm9/cache.h>
@@ -34,57 +35,8 @@ namespace
     constexpr int FILENAME_X = 10;
     constexpr int FILENAME_Y = 34;
     constexpr int ACTIONS_X = 8;
-    constexpr int ACTIONS_START_Y = 52;
-    constexpr int ACTIONS_PITCH_Y = 20;
-
-    // 18px tall rounded pill selector (two 64x32 OBJ sprites -> 128..152 px wide)
-    // Only top 18 rows populated (rows 18..31 left transparent = 2 px gap at 20 px pitch)
-    constexpr u32 PILL_LEFT_TILE_BYTES = 1024; // 64x32 @ 4bpp
-
-    void buildRoundedPillLeftTiles(u32* outWords)
-    {
-        memset(outWords, 0, PILL_LEFT_TILE_BYTES);
-        auto setPix = [outWords] (int x, int y, u8 val)
-        {
-            int tx = x >> 3;
-            int ty = y >> 3;
-            int tileIdx = ty * 8 + tx;
-            int byteOff = tileIdx * 32 + (y & 7) * 4 + ((x & 7) >> 1);
-            u8* bytes = reinterpret_cast<u8*>(outWords);
-            if (x & 1)
-                bytes[byteOff] = static_cast<u8>((bytes[byteOff] & 0x0F) | (val << 4));
-            else
-                bytes[byteOff] = static_cast<u8>((bytes[byteOff] & 0xF0) | (val & 0x0F));
-        };
-
-        for (int y = 0; y < 18; ++y)
-        {
-            int insetLeft = (y == 0 || y == 17) ? 3 : ((y == 1 || y == 16) ? 1 : 0);
-            for (int x = insetLeft; x < 64; ++x)
-            {
-                setPix(x, y, 15);
-            }
-        }
-        DC_FlushRange(outWords, PILL_LEFT_TILE_BYTES);
-    }
-
-    void buildRoundedPillMidTiles(u32* outWords)
-    {
-        memset(outWords, 0, PILL_LEFT_TILE_BYTES);
-        for (int ty = 0; ty < 3; ++ty)
-        {
-            int rows = (ty == 2) ? 2 : 8;
-            for (int tx = 0; tx < 8; ++tx)
-            {
-                int tileIdx = ty * 8 + tx;
-                for (int r = 0; r < rows; ++r)
-                {
-                    outWords[tileIdx * 8 + r] = 0xFFFFFFFFu;
-                }
-            }
-        }
-        DC_FlushRange(outWords, PILL_LEFT_TILE_BYTES);
-    }
+    constexpr int ACTIONS_START_Y = 46;
+    constexpr int ACTIONS_PITCH_Y = 18;
 }
 
 GameContextDrawerView::ActionRowView::ActionRowView(
@@ -102,7 +54,7 @@ void GameContextDrawerView::ActionRowView::InitVram(const VramContext& vramConte
 
 void GameContextDrawerView::ActionRowView::Update()
 {
-    _label->SetPosition(_position.x + (_iconVramOffset != 0xFFFFFFFF ? 26 : 10), _position.y + 1);
+    _label->SetPosition(_position.x + (_iconVramOffset != 0xFFFFFFFF ? 26 : 10), _position.y);
     _label->Update();
 }
 
@@ -118,21 +70,10 @@ void GameContextDrawerView::ActionRowView::Draw(GraphicsContext& graphicsContext
         backColor = RgbMixer::Lerp(backColor, _materialColorScheme->primary, 22, 100);
 
         u32 selectorPalRow = graphicsContext.GetPaletteManager().AllocRow(
-            GradientPalette(backColor, backColor), _position.y, _position.y + 18);
-        auto selectorOams = graphicsContext.GetOamManager().AllocOams(3);
-        OamBuilder::OamWithSize<64, 32>(_position.x, _position.y, _selectorVramOffset >> 7)
-            .WithPalette16(selectorPalRow)
-            .WithPriority(graphicsContext.GetPriority())
-            .Build(selectorOams[0]);
-        OamBuilder::OamWithSize<64, 32>(_position.x + 64, _position.y, (_selectorVramOffset + PILL_LEFT_TILE_BYTES) >> 7)
-            .WithPalette16(selectorPalRow)
-            .WithPriority(graphicsContext.GetPriority())
-            .Build(selectorOams[1]);
-        OamBuilder::OamWithSize<64, 32>(_position.x + 88, _position.y, _selectorVramOffset >> 7)
-            .WithPalette16(selectorPalRow)
-            .WithHFlip()
-            .WithPriority(graphicsContext.GetPriority())
-            .Build(selectorOams[2]);
+            GradientPalette(backColor, backColor), _position.y, _position.y + 16);
+        RoundedPillTiles::DrawPill32x16(graphicsContext,
+            _position.x, _position.y, 152,
+            _selectorCapVramOffset, _selectorMidVramOffset, selectorPalRow);
     }
 
     _label->SetBackgroundColor(backColor);
@@ -146,9 +87,9 @@ void GameContextDrawerView::ActionRowView::Draw(GraphicsContext& graphicsContext
     {
         u32 iconPalRow = graphicsContext.GetPaletteManager().AllocRow(
             GradientPalette(backColor, _materialColorScheme->primary),
-            _position.y + 1, _position.y + 17);
+            _position.y, _position.y + 16);
         auto iconOam = graphicsContext.GetOamManager().AllocOams(1);
-        OamBuilder::OamWithSize<16, 16>(_position.x + 6, _position.y + 1, _iconVramOffset >> 7)
+        OamBuilder::OamWithSize<16, 16>(_position.x + 6, _position.y, _iconVramOffset >> 7)
             .WithPalette16(iconPalRow)
             .WithPriority(graphicsContext.GetPriority())
             .Build(iconOam[0]);
@@ -372,7 +313,45 @@ GameContextDrawerView::GameContextDrawerView(
         _actionRows[_actionCount++] = std::move(row);
     }
 
-    // Display & Themes (for folders / non-NDS or when not crowded)
+    // 5. Read Manual (if present) or Game Notes
+    if (_actionCount < MAX_ACTIONS)
+    {
+        bool hasManual = _romBrowserController->HasGameManual(_fileInfo);
+        auto row = ActionRowView::CreateShared(_materialColorScheme, fontRepository);
+        row->SetText(hasManual ? "Read Manual" : "Game Notes");
+        row->SetAction(hasManual
+            ? static_cast<ActionRowView::action_t>([] (void* arg)
+            {
+                auto* self = static_cast<GameContextDrawerView*>(arg);
+                self->_romBrowserController->OpenGameManual(self->_fileInfo);
+            })
+            : static_cast<ActionRowView::action_t>([] (void* arg)
+            {
+                auto* self = static_cast<GameContextDrawerView*>(arg);
+                self->_romBrowserController->OpenGameNotes(&self->_fileInfo);
+            }), this);
+        AddChildTail(row.GetPointer());
+        _actionRows[_actionCount++] = std::move(row);
+    }
+
+    // 6. 3DS Wrap/Unwrap Gift (non-folder files, non-kiosk)
+    if (!isFolder && !kiosk && _actionCount < MAX_ACTIONS)
+    {
+        auto row = ActionRowView::CreateShared(_materialColorScheme, fontRepository);
+        _giftWrapRowIdx = _actionCount;
+        row->SetText(_romBrowserController->IsGameGiftWrapped(_fileInfo) ? "Unwrap Gift" : "Wrap as Gift");
+        row->SetAction([] (void* arg)
+        {
+            auto* self = static_cast<GameContextDrawerView*>(arg);
+            self->_romBrowserController->ToggleGameGiftWrap(self->_fileInfo);
+            self->_actionRows[self->_giftWrapRowIdx]->SetText(
+                self->_romBrowserController->IsGameGiftWrapped(self->_fileInfo) ? "Unwrap Gift" : "Wrap as Gift");
+        }, this);
+        AddChildTail(row.GetPointer());
+        _actionRows[_actionCount++] = std::move(row);
+    }
+
+    // Display & Themes (for folders / non-NDS)
     if (!isNds && !kiosk && _actionCount < MAX_ACTIONS)
     {
         auto row = ActionRowView::CreateShared(_materialColorScheme, fontRepository);
@@ -386,23 +365,54 @@ GameContextDrawerView::GameContextDrawerView(
         _actionRows[_actionCount++] = std::move(row);
     }
 
-    // 5. Hide from List
+    // 7. Hide from List (with X-alt Safe 2-Tap Delete when single remaining slot, or separate rows if room)
     if (!kiosk && _actionCount < MAX_ACTIONS)
     {
+        bool canDelete = !isFolder && !_fileInfo.IsReadOnly();
+        bool combineHideAndDelete = canDelete && (_actionCount == MAX_ACTIONS - 1);
         auto row = ActionRowView::CreateShared(_materialColorScheme, fontRepository);
-        row->SetText("Hide from List");
-        row->SetAction([] (void* arg)
+        if (combineHideAndDelete)
         {
-            auto* self = static_cast<GameContextDrawerView*>(arg);
-            self->_romBrowserController->HideFile(self->_fileInfo);
-            self->Close();
-        }, this);
+            _deleteRowIdx = _actionCount;
+            row->SetText("Hide (X: Delete)");
+            row->SetAction([] (void* arg)
+            {
+                auto* self = static_cast<GameContextDrawerView*>(arg);
+                self->_romBrowserController->HideFile(self->_fileInfo);
+                self->Close();
+            }, this);
+            row->SetAltAction([] (void* arg)
+            {
+                auto* self = static_cast<GameContextDrawerView*>(arg);
+                if (!self->_deleteArmed)
+                {
+                    self->_deleteArmed = true;
+                    self->_actionRows[self->_deleteRowIdx]->SetText("Press X to Delete");
+                    self->_actionRows[self->_deleteRowIdx]->SetAccentText(true);
+                    gUiSoundService.Play(UiSound::ScrollTick);
+                }
+                else if (self->_romBrowserController->DeleteFile(self->_fileInfo))
+                {
+                    self->Close();
+                }
+            }, this);
+        }
+        else
+        {
+            row->SetText("Hide from List");
+            row->SetAction([] (void* arg)
+            {
+                auto* self = static_cast<GameContextDrawerView*>(arg);
+                self->_romBrowserController->HideFile(self->_fileInfo);
+                self->Close();
+            }, this);
+        }
         AddChildTail(row.GetPointer());
         _actionRows[_actionCount++] = std::move(row);
     }
 
-    // 6. Safe 2-Tap Delete (files only, non-read-only, non-kiosk)
-    if (!isFolder && !kiosk && !_fileInfo.IsReadOnly() && _actionCount < MAX_ACTIONS)
+    // 8. Standalone Safe 2-Tap Delete (when space remains)
+    if (!isFolder && !kiosk && !_fileInfo.IsReadOnly() && _deleteRowIdx < 0 && _actionCount < MAX_ACTIONS)
     {
         auto row = ActionRowView::CreateShared(_materialColorScheme, fontRepository);
         _deleteRowIdx = _actionCount;
@@ -492,19 +502,22 @@ void GameContextDrawerView::InitVram(const VramContext& vramContext)
             _icon->UploadGraphics();
         }
 
-        u32 selectorOffset = objVramManager->Alloc(PILL_LEFT_TILE_BYTES * 2);
-        alignas(32) u32 pillBuf[PILL_LEFT_TILE_BYTES / 4];
-        buildRoundedPillLeftTiles(pillBuf);
-        dma_ntrCopy32(3, pillBuf, objVramManager->GetVramAddress(selectorOffset), PILL_LEFT_TILE_BYTES);
-        buildRoundedPillMidTiles(pillBuf);
-        dma_ntrCopy32(3, pillBuf, objVramManager->GetVramAddress(selectorOffset + PILL_LEFT_TILE_BYTES), PILL_LEFT_TILE_BYTES);
+        constexpr u32 PILL_BYTES = RoundedPillTiles::TILE32x16_BYTES;
+        u32 capOffset = objVramManager->Alloc(PILL_BYTES * 2);
+        u32 midOffset = capOffset + PILL_BYTES;
+        alignas(32) u32 pillCap[PILL_BYTES / 4];
+        alignas(32) u32 pillMid[PILL_BYTES / 4];
+        alignas(32) u32 unusedKey[PILL_BYTES / 4];
+        RoundedPillTiles::BuildSmallPill16(pillCap, pillMid, unusedKey);
+        dma_ntrCopy32(3, pillCap, objVramManager->GetVramAddress(capOffset), PILL_BYTES);
+        dma_ntrCopy32(3, pillMid, objVramManager->GetVramAddress(midOffset), PILL_BYTES);
 
         _heartOutlineVramOffset = LoadTiles(*objVramManager, smallHeartIconTiles, smallHeartIconTilesLen);
         _heartFilledVramOffset = LoadTiles(*objVramManager, smallHeartIconFilledTiles, smallHeartIconFilledTilesLen);
 
         for (int i = 0; i < _actionCount; i++)
         {
-            _actionRows[i]->SetSelectorVramOffset(selectorOffset);
+            _actionRows[i]->SetSelectorVramOffset(capOffset, midOffset);
         }
         UpdateFavoriteRowState();
     }

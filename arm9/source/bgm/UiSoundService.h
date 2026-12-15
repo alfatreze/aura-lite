@@ -8,6 +8,9 @@ enum class UiSound : u8
     FavoriteToggle,
     Confirm,
     Cancel,
+    ZoomIn,
+    ZoomOut,
+    Unwrap,
     Count
 };
 

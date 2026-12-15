@@ -37,6 +37,7 @@ public:
     virtual void HideSearch() = 0;
     virtual void GotoSettingsScreen() = 0;
     virtual void CycleLayout() = 0;
+    virtual void StepGridZoom(int delta) = 0;
     virtual void ToggleFavoritesView() = 0;
     virtual void ToggleRecentView() = 0;
     virtual void ToggleFavorite(const FileInfo& fileInfo) = 0;
@@ -51,6 +52,13 @@ public:
     virtual bool BackupGameSave(const FileInfo& fileInfo, char* outStatus, u32 maxLen) = 0;
     virtual bool GetGameCheatsEnabled(const FileInfo& fileInfo) const = 0;
     virtual bool ToggleGameCheats(const FileInfo& fileInfo) = 0;
+    virtual bool IsGameGiftWrapped(const FileInfo& fileInfo) const = 0;
+    virtual void ToggleGameGiftWrap(const FileInfo& fileInfo) = 0;
+    virtual bool HasGameManual(const FileInfo& fileInfo) const = 0;
+    virtual bool OpenGameManual(const FileInfo& fileInfo) = 0;
+    virtual void OpenGameNotes(const FileInfo* contextFile = nullptr) = 0;
+    virtual void OpenActivityLog() = 0;
+    virtual void ShuffleThemeNow() = 0;
     virtual void HideFile(const FileInfo& fileInfo) = 0;
     virtual bool DeleteFile(const FileInfo& fileInfo) = 0;
     virtual void SetSearchQuery(const char* query) = 0;
@@ -60,6 +68,8 @@ public:
     virtual AppSettings& GetMutableAppSettings() = 0;
     virtual void SaveSettingsAsync() = 0;
     virtual void NotifyThemeSettingsChanged() = 0;
+    virtual void ShowToast(const char* text) = 0;
+    virtual const char* GetActiveToast() const = 0;
 
     virtual void Update() = 0;
 
