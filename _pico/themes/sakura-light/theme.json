@@ -1,0 +1,12 @@
+{
+    "type": "sakura",
+    "name": "Sakura Blossom",
+    "description": "Bright M3 Sakura-inspired daylight theme with drifting sakura petals and kinetic touch UI.",
+    "author": "Abel Santos",
+    "primaryColor": {
+        "r": 236,
+        "g": 112,
+        "b": 158
+    },
+    "darkTheme": false
+}

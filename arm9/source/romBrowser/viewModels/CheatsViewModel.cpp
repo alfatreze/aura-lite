@@ -101,7 +101,7 @@ void CheatsViewModel::Close()
             });
     }
 
-    _romBrowserController->HideGameInfo();
+    _romBrowserController->HideCheats();
 }
 
 void CheatsViewModel::DisableAllCheats()

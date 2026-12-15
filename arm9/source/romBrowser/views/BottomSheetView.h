@@ -20,6 +20,7 @@ public:
     }
 
     constexpr DialogType GetDialogType() const override { return DialogType::BottomSheet; }
+    void RequestClose() override { Close(); }
 
 protected:
     virtual void Close() = 0;

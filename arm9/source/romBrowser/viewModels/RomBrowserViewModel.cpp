@@ -7,26 +7,34 @@ RomBrowserViewModel::RomBrowserViewModel(IRomBrowserController* romBrowserContro
     : _romBrowserController(romBrowserController)
 {
     SdFolderFilterSortParams filterSortParams;
-    switch (romBrowserController->GetRomBrowserDisplaySettings().sortMode)
+    if (romBrowserController->GetViewMode() == RomBrowserViewMode::Recent)
     {
-        case RomBrowserSortMode::NameAscending:
-        default:
+        filterSortParams = SdFolderFilterSortParams(
+            SdFolderSortType::Name, SdFolderSortDirection::Ascending, false, true);
+    }
+    else
+    {
+        switch (romBrowserController->GetRomBrowserDisplaySettings().sortMode)
         {
-            filterSortParams = SdFolderFilterSortParams(
-                SdFolderSortType::Name, SdFolderSortDirection::Ascending, false);
-            break;
-        }
-        case RomBrowserSortMode::NameDescending:
-        {
-            filterSortParams = SdFolderFilterSortParams(
-                SdFolderSortType::Name, SdFolderSortDirection::Descending, false);
-            break;
-        }
-        case RomBrowserSortMode::LastModified:
-        {
-            filterSortParams = SdFolderFilterSortParams(
-                SdFolderSortType::LastModified, SdFolderSortDirection::Descending, false);
-            break;
+            case RomBrowserSortMode::NameAscending:
+            default:
+            {
+                filterSortParams = SdFolderFilterSortParams(
+                    SdFolderSortType::Name, SdFolderSortDirection::Ascending, false);
+                break;
+            }
+            case RomBrowserSortMode::NameDescending:
+            {
+                filterSortParams = SdFolderFilterSortParams(
+                    SdFolderSortType::Name, SdFolderSortDirection::Descending, false);
+                break;
+            }
+            case RomBrowserSortMode::LastModified:
+            {
+                filterSortParams = SdFolderFilterSortParams(
+                    SdFolderSortType::LastModified, SdFolderSortDirection::Descending, false);
+                break;
+            }
         }
     }
     u64 startTick = gTickCounter.GetValue();

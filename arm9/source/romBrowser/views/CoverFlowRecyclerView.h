@@ -30,6 +30,11 @@ private:
     Point _penDownPosition = Point(0, 0);
     bool _hasScrollStarted = false;
     fix32<12> _penDownScrollOffset = 0;
+    int _lastTouchX = 0;
+    s16 _dragDeltas[4] = { 0, 0, 0, 0 };
+    u8 _dragDeltaCount = 0;
+    u8 _dragDeltaIdx = 0;
+    u8 _dragStaleFrames = 0;
 
     explicit CoverFlowRecyclerView() { }
 

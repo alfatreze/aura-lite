@@ -3,7 +3,8 @@
 #include "View.h"
 #include "RecyclerAdapter.h"
 #include "gui/FocusManager.h"
-#include "animation/Animator.h"
+#include "animation/KineticScroller.h"
+#include "core/math/Rgb.h"
 #include "RecyclerViewBase.h"
 
 class RecyclerView : public RecyclerViewBase
@@ -11,6 +12,8 @@ class RecyclerView : public RecyclerViewBase
     SHARED_ONLY(RecyclerView)
 
 public:
+    typedef void (*swipe_left_callback_t)(int itemIndex, void* arg);
+
     enum class Mode
     {
         /// @brief A single row that grows horizontally.
@@ -23,7 +26,7 @@ public:
         VerticalGrid
     };
 
-    ~RecyclerView();
+    ~RecyclerView() override;
 
     void SetAdapter(SharedPtr<const RecyclerAdapter> adapter, int initialSelectedIndex = 0) override;
     void InitVram(const VramContext& vramContext) override;
@@ -74,6 +77,18 @@ public:
         _ySpacing = y;
     }
 
+    void SetScrollbarColors(const Rgb<5, 5, 5>& trackColor, const Rgb<5, 5, 5>& thumbColor)
+    {
+        _scrollbarTrackColor = trackColor;
+        _scrollbarThumbColor = thumbColor;
+    }
+
+    void SetSwipeLeftCallback(swipe_left_callback_t callback, void* arg) override
+    {
+        _swipeLeftCallback = callback;
+        _swipeLeftArg = arg;
+    }
+
 private:
     struct ViewPoolEntry
     {
@@ -101,13 +116,30 @@ private:
     ViewPoolEntry* _selectedItem;
     int _curRangeStart;
     int _curRangeLength;
-    Animator<int> _scrollOffsetAnimator;
+    KineticScroller _kineticScroller;
     bool _penDown = false;
     Point _penDownPosition = Point(0, 0);
     bool _hasScrollStarted = false;
-    int _penDownScrollOffset = 0;
+    bool _wasCoastingOnPenDown = false;
+    bool _scrollbarDragging = false;
+    int _scrollbarIdleFrames = 45;
+    int _scrollbarAlpha = 8;
+    Rgb<5, 5, 5> _scrollbarTrackColor = Rgb<5, 5, 5>(14, 12, 16);
+    Rgb<5, 5, 5> _scrollbarThumbColor = Rgb<5, 5, 5>(30, 17, 23);
+    swipe_left_callback_t _swipeLeftCallback = nullptr;
+    void* _swipeLeftArg = nullptr;
 
     RecyclerView(int x, int y, int width, int height, Mode mode);
+
+    bool IsHorizontal() const
+    {
+        return _mode == Mode::HorizontalList || _mode == Mode::HorizontalGrid;
+    }
+
+    void GetScrollbarGeometry(Rectangle& hitRect, Rectangle& trackRect, Rectangle& thumbRect) const;
+    int ComputeScrollOffsetFromTouch(const Point& touchPoint) const;
+    int FindItemIndexAtPoint(const Point& touchPoint) const;
+    void DrawScrollbar(GraphicsContext& graphicsContext) const;
 
     void UpdatePosition(ViewPoolEntry& viewPoolEntry);
     ViewPoolEntry* GetViewPoolEntryByItemIndex(int itemIdx);
@@ -116,7 +148,7 @@ private:
     void ReleaseRange(int start, int end);
     void ReleaseViewPoolEntry(int itemIdx);
     void SetSelectedItem(int itemIdx);
-    int GetMaxScrollOffset();
+    int GetMaxScrollOffset() const;
     void SetScrollOffset(int offset, bool animate);
     void EnsureVisible(int itemIdx, bool animate);
     Point GetItemPosition(int itemIdx);

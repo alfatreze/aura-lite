@@ -2,10 +2,15 @@
 #
 # SPDX-FileContributor: Antonio Niño Díaz, 2023
 
-export BLOCKSDS			?= /opt/blocksds/core
-export BLOCKSDSEXT		?= /opt/blocksds/external
+ifneq ($(wildcard /opt/wonderful/thirdparty/blocksds/core),)
+    export BLOCKSDS		?= /opt/wonderful/thirdparty/blocksds/core
+    export BLOCKSDSEXT	?= /opt/wonderful/thirdparty/blocksds/external
+else
+    export BLOCKSDS		?= /opt/blocksds/core
+    export BLOCKSDSEXT	?= /opt/blocksds/external
+endif
 
-export LIBTWL           ?= $(shell pwd)/libs/libtwl
+export LIBTWL           ?= libs/libtwl
 
 export WONDERFUL_TOOLCHAIN	?= /opt/wonderful
 ARM_NONE_EABI_PATH	?= $(WONDERFUL_TOOLCHAIN)/toolchain/gcc-arm-none-eabi/bin/
@@ -181,7 +186,7 @@ $(BUILDDIR)/%.bin.o $(BUILDDIR)/%_bin.h : %.bin
 # All assets must be built before the source code
 # -----------------------------------------------
 
-$(SOURCES_S) $(SOURCES_C) $(SOURCES_CPP): $(HEADERS_ASSETS)
+$(OBJS_SOURCES): $(HEADERS_ASSETS)
 
 # Include dependency files if they exist
 # --------------------------------------

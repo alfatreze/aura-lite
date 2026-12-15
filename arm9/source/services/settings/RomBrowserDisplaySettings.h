@@ -5,6 +5,6 @@
 class RomBrowserDisplaySettings
 {
 public:
-    RomBrowserLayout layout = RomBrowserLayout::HorizontalIconGrid;
+    RomBrowserLayout layout = RomBrowserLayout::BannerList;
     RomBrowserSortMode sortMode = RomBrowserSortMode::NameAscending;
 };

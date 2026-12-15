@@ -17,6 +17,8 @@ public:
     void InitVram(const VramContext& vramContext) override;
     void Update() override;
 
+    static void OnSwipeLeft(int itemIndex, void* arg);
+
     Rectangle GetBounds() const override
     {
         return Rectangle(0, 0, 256, 192);

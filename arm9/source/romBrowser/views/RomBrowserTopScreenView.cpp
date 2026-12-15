@@ -5,8 +5,11 @@
 #include <libtwl/gfx/gfxPalette.h>
 #include <libtwl/gfx/gfxWindow.h>
 #include "../viewModels/RomBrowserViewModel.h"
+#include "core/mini-printf.h"
+#include "gui/Alignment.h"
 #include "gui/GraphicsContext.h"
 #include "gui/IVramManager.h"
+#include "themes/IFontRepository.h"
 #include "themes/material/MaterialColorScheme.h"
 #include "../Theme/IRomBrowserViewFactory.h"
 #include "RomBrowserTopScreenView.h"
@@ -15,14 +18,30 @@ RomBrowserTopScreenView::RomBrowserTopScreenView(
     SharedPtr<RomBrowserViewModel> viewModel,
     const RomBrowserDisplayMode* displayMode,
     const IThemeFileIconFactory* themeFileIconFactory,
-    const IRomBrowserViewFactory* romBrowserViewFactory)
+    const IRomBrowserViewFactory* romBrowserViewFactory,
+    const MaterialColorScheme* materialColorScheme,
+    const IFontRepository* fontRepository)
     : _viewModel(std::move(viewModel))
     , _themeFileIconFactory(themeFileIconFactory)
     , _fileInfoView(romBrowserViewFactory->CreateFileInfoView())
+    , _pathHudLabel(Label2DView::CreateShared(148, 16, 128, fontRepository->GetFont(FontType::Medium7_5)))
+    , _clockHudLabel(Label2DView::CreateShared(88, 16, 32, fontRepository->GetFont(FontType::Medium7_5)))
+    , _materialColorScheme(materialColorScheme)
     , _showCover(displayMode->ShowCoverOnTopScreen())
     , _coverPosition(romBrowserViewFactory->GetTopCoverPosition())
 {
+    _pathHudLabel->SetPosition(8, 3);
+    _pathHudLabel->SetEllipsisStyle(LabelView::EllipsisStyle::Ellipsis);
+    _clockHudLabel->SetPosition(160, 3);
+    _clockHudLabel->SetHorizontalAlignment(Alignment::End);
+
+    AddChildTail(_pathHudLabel.GetPointer());
+    AddChildTail(_clockHudLabel.GetPointer());
     AddChildTail(_fileInfoView.GetPointer());
+
+    const auto* controller = _viewModel->GetRomBrowserController();
+    _pathHudLabel->SetText(controller ? controller->GetCurrentFolderPath() : "/");
+    UpdateHudLabels(true);
 }
 
 void RomBrowserTopScreenView::InitVram(const VramContext& vramContext)
@@ -89,7 +108,63 @@ void RomBrowserTopScreenView::Update()
             }
         }
     }
+    UpdateHudLabels(false);
     ViewContainer::Update();
+}
+
+void RomBrowserTopScreenView::Draw(GraphicsContext& graphicsContext)
+{
+    if (_materialColorScheme)
+    {
+        _pathHudLabel->SetBackgroundColor(_materialColorScheme->inverseOnSurface);
+        _pathHudLabel->SetForegroundColor(_materialColorScheme->onSurfaceVariant);
+        _clockHudLabel->SetBackgroundColor(_materialColorScheme->inverseOnSurface);
+        _clockHudLabel->SetForegroundColor(_materialColorScheme->primary);
+    }
+    ViewContainer::Draw(graphicsContext);
+}
+
+void RomBrowserTopScreenView::UpdateHudLabels(bool forceClockRead)
+{
+    bool clockUpdated = false;
+    if (forceClockRead || _hudClockCounter == 0)
+    {
+        rtc_datetime_t dt { };
+        rtc_readDateTime(&dt);
+        if (forceClockRead ||
+            dt.time.hour != _lastDateTime.time.hour ||
+            dt.time.minute != _lastDateTime.time.minute)
+        {
+            _lastDateTime = dt;
+            clockUpdated = true;
+        }
+        _hudClockCounter = 30;
+    }
+    else
+    {
+        _hudClockCounter--;
+    }
+
+    int sel = _viewModel->GetSelectedItem();
+    u32 count = _viewModel->GetFileInfoManager().GetItemCount();
+    if (clockUpdated || sel != _lastHudItem || count != _lastHudCount)
+    {
+        _lastHudItem = sel;
+        _lastHudCount = count;
+
+        char hudBuf[32];
+        if (count > 0 && sel >= 0)
+        {
+            mini_snprintf(hudBuf, sizeof(hudBuf), "%d/%u  %02u:%02u",
+                sel + 1, count, _lastDateTime.time.hour, _lastDateTime.time.minute);
+        }
+        else
+        {
+            mini_snprintf(hudBuf, sizeof(hudBuf), "%02u:%02u",
+                _lastDateTime.time.hour, _lastDateTime.time.minute);
+        }
+        _clockHudLabel->SetText(hudBuf);
+    }
 }
 
 void RomBrowserTopScreenView::VBlank()

@@ -7,13 +7,15 @@
 
 #pragma GCC optimize("Os")
 
-#define JSON_RESERVED_SIZE  2048
+#define JSON_RESERVED_SIZE  16384
 
 #define KEY_LANGUAGE                 "language"
 #define KEY_ROM_BROWSER_LAYOUT       "romBrowserLayout"
 #define KEY_ROM_BROWSER_SORT_MODE    "romBrowserSortMode"
 #define KEY_THEME                    "theme"
 #define KEY_LAST_USED_FILE_PATH      "lastUsedFilePath"
+#define KEY_FAVORITES                "favorites"
+#define KEY_RECENT_FILES             "recentFiles"
 #define KEY_FILE_ASSOCIATIONS        "fileAssociations"
 #define KEY_FILE_ASSOCIATIONS_APPLICATION_PATH  "appPath"
 
@@ -121,6 +123,36 @@ static void serializeFileAssociations(DynamicJsonDocument& json, const AppSettin
     }
 }
 
+static void serializePathArray(DynamicJsonDocument& json, const char* key,
+    const std::vector<String<char, 256>>& paths)
+{
+    auto array = json[key].to<JsonArray>();
+    for (const auto& path : paths)
+    {
+        if (path.GetString()[0] != 0)
+            array.add(path.GetString());
+    }
+}
+
+static void parsePathArray(const JsonArrayConst& array, std::vector<String<char, 256>>& outPaths, u32 maxCount)
+{
+    outPaths.clear();
+    if (array.isNull())
+        return;
+
+    for (auto entry : array)
+    {
+        if (outPaths.size() >= maxCount)
+            break;
+
+        const char* str = entry.as<const char*>();
+        if (str && str[0] != 0)
+        {
+            outPaths.emplace_back(str);
+        }
+    }
+}
+
 static std::unique_ptr<u8[]> writeJson(const AppSettings* appSettings, u32& length)
 {
     DynamicJsonDocument json(JSON_RESERVED_SIZE);
@@ -129,6 +161,8 @@ static std::unique_ptr<u8[]> writeJson(const AppSettings* appSettings, u32& leng
     json[KEY_ROM_BROWSER_SORT_MODE] = serializeRomBrowserSortMode(appSettings->romBrowserDisplaySettings.sortMode);
     json[KEY_THEME] = appSettings->theme.GetString();
     json[KEY_LAST_USED_FILE_PATH] = appSettings->lastUsedFilePath.GetString();
+    serializePathArray(json, KEY_FAVORITES, appSettings->favorites);
+    serializePathArray(json, KEY_RECENT_FILES, appSettings->recentFiles);
     serializeFileAssociations(json, appSettings);
 
     u32 outputSize = measureJsonPretty(json);
@@ -181,6 +215,8 @@ static void readJson(AppSettings* appSettings, const JsonDocument& json)
         appSettings->romBrowserDisplaySettings.sortMode = romBrowserSortMode;
     }
 
+    parsePathArray(json[KEY_FAVORITES].as<JsonArrayConst>(), appSettings->favorites, AppSettings::MAX_FAVORITES);
+    parsePathArray(json[KEY_RECENT_FILES].as<JsonArrayConst>(), appSettings->recentFiles, AppSettings::MAX_RECENT);
     tryParseFileAssociations(json[KEY_FILE_ASSOCIATIONS], appSettings);
 }
 

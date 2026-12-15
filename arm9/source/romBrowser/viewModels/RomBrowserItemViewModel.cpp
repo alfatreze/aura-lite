@@ -25,9 +25,6 @@ void RomBrowserItemViewModel::ShowGameInfo()
     if (_index >= 0)
     {
         const auto& item = _romBrowserController->GetRomBrowserViewModel()->GetFileInfoManager().GetItem(_index);
-        if (item.GetFileType() == &NdsFileType::sInstance)
-        {
-            _romBrowserController->ShowGameInfo(item);
-        }
+        _romBrowserController->ShowGameInfo(item);
     }
 }

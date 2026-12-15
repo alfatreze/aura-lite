@@ -1,0 +1,12 @@
+{
+    "type": "sakura",
+    "name": "Sakura Twilight",
+    "description": "M3 Sakura-inspired twilight theme with drifting sakura petals and kinetic touch UI.",
+    "author": "Abel Santos",
+    "primaryColor": {
+        "r": 255,
+        "g": 141,
+        "b": 184
+    },
+    "darkTheme": true
+}

@@ -29,35 +29,38 @@ std::unique_ptr<const FileInfo*[]> SdFolder::FilterAndSort(
             sortedFilteredFiles[filteredCount++] = file;
         }
     }
-    std::sort(sortedFilteredFiles.get(), sortedFilteredFiles.get() + filteredCount,
-        [filterSortParams] (const FileInfo*& a, const FileInfo*& b)
-        {
-            bool result = true;
-            if (CompareClassification(a, b, result))
-                return result;
+    if (!filterSortParams.preserveOrder)
+    {
+        std::sort(sortedFilteredFiles.get(), sortedFilteredFiles.get() + filteredCount,
+            [filterSortParams] (const FileInfo*& a, const FileInfo*& b)
+            {
+                bool result = true;
+                if (CompareClassification(a, b, result))
+                    return result;
 
-            auto sortType = filterSortParams.sortType;
-            auto sortDirection = filterSortParams.sortDirection;
-            if (a->GetFileType()->GetClassification() == FileTypeClassification::Folder &&
-                b->GetFileType()->GetClassification() == FileTypeClassification::Folder)
-            {
-                if (sortType != SdFolderSortType::Name)
+                auto sortType = filterSortParams.sortType;
+                auto sortDirection = filterSortParams.sortDirection;
+                if (a->GetFileType()->GetClassification() == FileTypeClassification::Folder &&
+                    b->GetFileType()->GetClassification() == FileTypeClassification::Folder)
                 {
-                    sortType = SdFolderSortType::Name;
-                    sortDirection = SdFolderSortDirection::Ascending;
+                    if (sortType != SdFolderSortType::Name)
+                    {
+                        sortType = SdFolderSortType::Name;
+                        sortDirection = SdFolderSortDirection::Ascending;
+                    }
                 }
-            }
-            switch (sortType)
-            {
-                case SdFolderSortType::Name:
-                default:
+                switch (sortType)
                 {
-                    result = CompareName(a, b);
-                    break;
+                    case SdFolderSortType::Name:
+                    default:
+                    {
+                        result = CompareName(a, b);
+                        break;
+                    }
                 }
-            }
-            return sortDirection == SdFolderSortDirection::Ascending ? result : !result;
-        });
+                return sortDirection == SdFolderSortDirection::Ascending ? result : !result;
+            });
+    }
     resultCount = filteredCount;
     return sortedFilteredFiles;
 }

@@ -112,6 +112,26 @@ bool RomBrowserBottomScreenView::HandleInput(const InputProvider& inputProvider,
         _viewModel->NavigateUp();
         return true;
     }
+    if (inputProvider.Triggered(InputKey::Start))
+    {
+        _viewModel->ShowDisplaySettings();
+        return true;
+    }
+    if (inputProvider.Triggered(InputKey::Select))
+    {
+        _viewModel->CycleLayout();
+        return true;
+    }
+    if (inputProvider.Triggered(InputKey::X))
+    {
+        _viewModel->ToggleSelectedFavorite();
+        return true;
+    }
+    if (inputProvider.Triggered(InputKey::Y))
+    {
+        _viewModel->ShowSelectedGameInfo();
+        return true;
+    }
     return View::HandleInput(inputProvider, focusManager);
 }
 

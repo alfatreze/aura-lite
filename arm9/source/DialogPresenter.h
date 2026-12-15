@@ -92,6 +92,16 @@ private:
     SharedPtr<View> _oldFocus = nullptr;
     Animator<int> _scrimAnimator;
     Animator<int> _yAnimator;
+    Animator<int> _xAnimator;
+    bool _drawerDragActive = false;
+    bool _drawerDragTriggered = false;
+    int _drawerDragStartX = 0;
+    int _drawerDragStartPos = 88;
     State _curState = State::Idle;
     State _newState = State::Idle;
+
+    bool IsCurrentSideDrawer() const
+    {
+        return _currentDialog && _currentDialog->GetDialogType() == DialogType::SideDrawer;
+    }
 };

@@ -12,6 +12,7 @@ class RomBrowserAppBarView : public ViewContainer
 
 public:
     void InitVram(const VramContext& vramContext) override;
+    void Update() override;
 
     Rectangle GetBounds() const override
     {
@@ -29,11 +30,9 @@ private:
     enum AppBarButton
     {
         APP_BAR_BUTTON_BACK = 0,
-
-        APP_BAR_BUTTON_DISPLAY_SETTINGS,
-        // APP_BAR_BUTTON_RECENT,
-        // APP_BAR_BUTTON_FAVORITE,
-        // APP_BAR_BUTTON_SETTINGS
+        APP_BAR_BUTTON_FAVORITE = 1,
+        APP_BAR_BUTTON_RECENT = 2,
+        APP_BAR_BUTTON_DISPLAY_SETTINGS = 3
     };
 
     RomBrowserAppBarViewModel* _viewModel;

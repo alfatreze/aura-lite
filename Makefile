@@ -2,18 +2,25 @@
 #
 # SPDX-FileContributor: Antonio Niño Díaz, 2023
 
-BLOCKSDS	?= /opt/blocksds/core
-BLOCKSDSEXT	?= /opt/blocksds/external
+ifneq ($(wildcard /opt/wonderful/thirdparty/blocksds/core),)
+    BLOCKSDS	?= /opt/wonderful/thirdparty/blocksds/core
+    BLOCKSDSEXT	?= /opt/wonderful/thirdparty/blocksds/external
+else
+    BLOCKSDS	?= /opt/blocksds/core
+    BLOCKSDSEXT	?= /opt/blocksds/external
+endif
 
-export LIBTWL           ?= $(shell pwd)/libs/libtwl
+export BLOCKSDS
+export BLOCKSDSEXT
+export LIBTWL           ?= libs/libtwl
 
 # User config
 # ===========
 
 NAME		:= 	LAUNCHER
 
-GAME_TITLE	:= Pico Launcher
-GAME_AUTHOR	:= LNH team
+GAME_TITLE	:= Sakura Infinite
+GAME_AUTHOR	:= Abel Santos / LNH team
 GAME_ICON	:= icon.bmp
 
 # DLDI and internal SD slot of DSi
@@ -76,7 +83,7 @@ arm7: checklibtwl
 	$(V)+$(MAKE) -f Makefile.arm7 --no-print-directory
 
 checklibtwl:
-	$(MAKE) -C $(LIBTWL)
+	$(MAKE) -C "$(LIBTWL)"
 
 ifneq ($(strip $(NITROFSDIR)),)
 # Additional arguments for ndstool

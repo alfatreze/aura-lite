@@ -133,8 +133,12 @@ void CoverFlowRecyclerView::HandlePenDown(const Point& touchPoint, FocusManager&
     {
         _penDown = true;
         _penDownPosition = touchPoint;
+        _lastTouchX = touchPoint.x;
         _hasScrollStarted = false;
         _penDownScrollOffset = _scrollAnimator.GetValue();
+        _dragDeltaCount = 0;
+        _dragDeltaIdx = 0;
+        _dragStaleFrames = 0;
 
         if (_itemCount > 0)
         {
@@ -179,6 +183,17 @@ void CoverFlowRecyclerView::HandlePenMove(const Point& touchPoint, FocusManager&
     }
     else
     {
+        int dx = touchPoint.x - _lastTouchX;
+        _lastTouchX = touchPoint.x;
+        _dragDeltas[_dragDeltaIdx] = static_cast<s16>(dx);
+        _dragDeltaIdx = (_dragDeltaIdx + 1) & 3;
+        if (_dragDeltaCount < 4)
+            _dragDeltaCount++;
+        if (dx != 0)
+            _dragStaleFrames = 0;
+        else if (_dragStaleFrames < 255)
+            _dragStaleFrames++;
+
         fix32<12> newScrollOffset = _penDownScrollOffset + fix32<12>(_penDownPosition.x - touchPoint.x) * (2.5 / COVER_WIDTH);
         if (newScrollOffset < 0)
         {
@@ -201,16 +216,27 @@ void CoverFlowRecyclerView::HandlePenUp(const Point& lastTouchPoint, FocusManage
 {
     if (_hasScrollStarted)
     {
-        SetSelectedItem((_scrollAnimator.GetValue() + 0.5).Int(), false);
+        fix32<12> flickItems = 0;
+        if (_dragDeltaCount > 0 && _dragStaleFrames < 3)
+        {
+            int sum = 0;
+            for (u8 i = 0; i < _dragDeltaCount; i++)
+                sum += _dragDeltas[i];
+            fix32<12> avgVx = fix32<12>(sum) / static_cast<int>(_dragDeltaCount);
+            flickItems = (-avgVx * (2.5 / COVER_WIDTH) * 8).Clamp(fix32<12>(-6), fix32<12>(6));
+        }
+        int targetIdx = std::clamp((_scrollAnimator.GetValue() + flickItems + 0.5).Int(), 0, (int)_itemCount - 1);
+        SetSelectedItem(targetIdx, false);
     }
 
-    if (_itemCount > 0)
+    if (_itemCount > 0 && _selectedItem)
     {
         _selectedItem->view->HandlePenUp(lastTouchPoint, focusManager);
         focusManager.Focus(_selectedItem->view);
     }
 
     _penDown = false;
+    _hasScrollStarted = false;
 }
 
 void CoverFlowRecyclerView::SetSelectedItem(int itemIdx, bool initial)

@@ -19,6 +19,7 @@ public:
         auto state = _romBrowserController->GetStateMachine().GetCurrentState();
         return state == RomBrowserState::Browser
             || state == RomBrowserState::GameInfo
+            || state == RomBrowserState::Cheats
             || state == RomBrowserState::DisplaySettings
             || state == RomBrowserState::Launching
             || state == RomBrowserState::GoingToSettingsScreen;
@@ -37,6 +38,42 @@ public:
     void NavigateUp()
     {
         _romBrowserController->NavigateUp();
+    }
+
+    void ShowDisplaySettings()
+    {
+        _romBrowserController->ShowDisplaySettings();
+    }
+
+    void CycleLayout()
+    {
+        _romBrowserController->CycleLayout();
+    }
+
+    void ToggleSelectedFavorite()
+    {
+        const auto& vm = _romBrowserController->GetRomBrowserViewModel();
+        if (vm.IsValid())
+        {
+            int sel = vm->GetSelectedItem();
+            if (sel >= 0 && (u32)sel < vm->GetFileInfoManager().GetItemCount())
+            {
+                _romBrowserController->ToggleFavorite(vm->GetFileInfoManager().GetItem(sel));
+            }
+        }
+    }
+
+    void ShowSelectedGameInfo()
+    {
+        const auto& vm = _romBrowserController->GetRomBrowserViewModel();
+        if (vm.IsValid())
+        {
+            int sel = vm->GetSelectedItem();
+            if (sel >= 0 && (u32)sel < vm->GetFileInfoManager().GetItemCount())
+            {
+                _romBrowserController->ShowGameInfo(vm->GetFileInfoManager().GetItem(sel));
+            }
+        }
     }
 
 private:

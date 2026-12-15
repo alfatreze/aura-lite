@@ -1,6 +1,8 @@
 #include "common.h"
 #include <algorithm>
 #include "gui/materialDesign.h"
+#include "gui/Gx.h"
+#include "gui/GraphicsContext.h"
 #include "gui/input/InputProvider.h"
 #include "RecyclerView.h"
 
@@ -89,6 +91,8 @@ void RecyclerView::SetAdapter(SharedPtr<const RecyclerAdapter> adapter, int init
     {
         initialSelectedIndex = 0;
     }
+    _kineticScroller.SetBounds(GetMaxScrollOffset(), 0);
+    _kineticScroller.SetImmediate(0);
     EnsureVisible(initialSelectedIndex, false);
 
     if (_itemCount > 0)
@@ -111,24 +115,37 @@ void RecyclerView::Update()
     {
         return;
     }
-    if (!_scrollOffsetAnimator.IsFinished())
+
+    _kineticScroller.SetBounds(GetMaxScrollOffset(), 0);
+    bool isMoving = _kineticScroller.Update();
+    if (isMoving || _scrollbarDragging)
     {
-        _scrollOffsetAnimator.Update();
+        _scrollbarIdleFrames = 0;
+        _scrollbarAlpha = 24;
+    }
+    else
+    {
+        if (_scrollbarIdleFrames < 45)
+            _scrollbarIdleFrames++;
+        else if (_scrollbarAlpha > 8)
+            _scrollbarAlpha--;
     }
 
     int rangeStartIndex = 0;
     int rangeEndIndex = 0;
-    if (_mode == Mode::HorizontalList || _mode == Mode::HorizontalGrid)
+    if (IsHorizontal())
     {
-        _xOffset = _scrollOffsetAnimator.GetValue();
-        rangeStartIndex = ((-_xOffset - _xPadding) / (_xSpacing + _itemWidth) - 1) * _rows;
-        rangeEndIndex = rangeStartIndex + (_columns + 1) * _rows;
+        _xOffset = _kineticScroller.GetValue();
+        int firstCol = std::max(0, (-_xOffset - _xPadding) / (_xSpacing + _itemWidth) - 1);
+        rangeStartIndex = firstCol * _rows;
+        rangeEndIndex = (firstCol + _columns + 2) * _rows;
     }
     else
     {
-        _yOffset = _scrollOffsetAnimator.GetValue();
-        rangeStartIndex = ((-_yOffset - _yPadding) / (_ySpacing + _itemHeight) - 1) * _columns;
-        rangeEndIndex = rangeStartIndex + (_rows + 1) * _columns;
+        _yOffset = _kineticScroller.GetValue();
+        int firstRow = std::max(0, (-_yOffset - _yPadding) / (_ySpacing + _itemHeight) - 1);
+        rangeStartIndex = firstRow * _columns;
+        rangeEndIndex = (firstRow + _rows + 2) * _columns;
     }
 
     rangeStartIndex = std::clamp(rangeStartIndex, 0, (int)_itemCount - 1);
@@ -168,6 +185,8 @@ void RecyclerView::Draw(GraphicsContext& graphicsContext)
     {
         _viewPool[i].view->Draw(graphicsContext);
     }
+
+    DrawScrollbar(graphicsContext);
 }
 
 void RecyclerView::VBlank()
@@ -319,10 +338,10 @@ bool RecyclerView::HandleInput(const InputProvider& inputProvider, FocusManager&
     {
         int direction = inputProvider.Triggered(InputKey::L) ? 1 : -1;
         int selected = _selectedItem->itemIdx;
-        if (_mode == Mode::HorizontalList || _mode == Mode::HorizontalGrid)
+        if (IsHorizontal())
         {
             int visibleColumns = _width / (_itemWidth + _xSpacing);
-            SetScrollOffset(_scrollOffsetAnimator.GetTargetValue() + direction * visibleColumns * (_itemWidth + _xSpacing), true);
+            SetScrollOffset(_kineticScroller.GetTargetValue() + direction * visibleColumns * (_itemWidth + _xSpacing), true);
             int row = selected % _rows;
             selected = std::clamp(selected - direction * visibleColumns * _rows, 0, (int)_itemCount - 1);
             selected = selected / _rows * _rows + row; // try to stay in the same row
@@ -331,7 +350,7 @@ bool RecyclerView::HandleInput(const InputProvider& inputProvider, FocusManager&
         else
         {
             int visibleRows = _height / (_itemHeight + _ySpacing);
-            SetScrollOffset(_scrollOffsetAnimator.GetTargetValue() + direction * visibleRows * (_itemHeight + _ySpacing), true);
+            SetScrollOffset(_kineticScroller.GetTargetValue() + direction * visibleRows * (_itemHeight + _ySpacing), true);
             int column = selected % _columns;
             selected = std::clamp(selected - direction * visibleRows * _columns, 0, (int)_itemCount - 1);
             selected = selected / _columns * _columns + column; // try to stay in the same column
@@ -349,22 +368,48 @@ bool RecyclerView::HandleInput(const InputProvider& inputProvider, FocusManager&
 
 void RecyclerView::HandlePenDown(const Point& touchPoint, FocusManager& focusManager)
 {
+    if (_itemCount > 0 && GetMaxScrollOffset() < 0)
+    {
+        Rectangle hitRect(0, 0, 0, 0);
+    Rectangle trackRect(0, 0, 0, 0);
+    Rectangle thumbRect(0, 0, 0, 0);
+        GetScrollbarGeometry(hitRect, trackRect, thumbRect);
+        if (hitRect.Contains(touchPoint))
+        {
+            _scrollbarDragging = true;
+            _penDown = false;
+            _hasScrollStarted = false;
+            _wasCoastingOnPenDown = false;
+            _kineticScroller.SetImmediate(ComputeScrollOffsetFromTouch(touchPoint));
+            return;
+        }
+    }
+
     if (GetBounds().Contains(touchPoint))
     {
         _penDown = true;
         _penDownPosition = touchPoint;
         _hasScrollStarted = false;
-        _penDownScrollOffset = _scrollOffsetAnimator.GetValue();
+        _wasCoastingOnPenDown = _kineticScroller.InterruptCoasting();
 
-        for (u32 i = _viewPoolFreeCount; i < _viewPoolTotalCount; i++)
+        if (!_wasCoastingOnPenDown)
         {
-            _viewPool[i].view->HandlePenDown(touchPoint, focusManager);
+            for (u32 i = _viewPoolFreeCount; i < _viewPoolTotalCount; i++)
+            {
+                _viewPool[i].view->HandlePenDown(touchPoint, focusManager);
+            }
         }
     }
 }
 
 void RecyclerView::HandlePenMove(const Point& touchPoint, FocusManager& focusManager)
 {
+    if (_scrollbarDragging)
+    {
+        _kineticScroller.SetImmediate(ComputeScrollOffsetFromTouch(touchPoint));
+        return;
+    }
+
     if (!_penDown)
     {
         return;
@@ -372,12 +417,15 @@ void RecyclerView::HandlePenMove(const Point& touchPoint, FocusManager& focusMan
 
     if (!_hasScrollStarted)
     {
-        for (u32 i = _viewPoolFreeCount; i < _viewPoolTotalCount; i++)
+        if (!_wasCoastingOnPenDown)
         {
-            _viewPool[i].view->HandlePenMove(touchPoint, focusManager);
-            if (focusManager.GetCurrentFocus().GetPointer() == _viewPool[i].view.GetPointer())
+            for (u32 i = _viewPoolFreeCount; i < _viewPoolTotalCount; i++)
             {
-                SetSelectedItem(_viewPool[i].itemIdx);
+                _viewPool[i].view->HandlePenMove(touchPoint, focusManager);
+                if (focusManager.GetCurrentFocus().GetPointer() == _viewPool[i].view.GetPointer())
+                {
+                    SetSelectedItem(_viewPool[i].itemIdx);
+                }
             }
         }
 
@@ -385,13 +433,40 @@ void RecyclerView::HandlePenMove(const Point& touchPoint, FocusManager& focusMan
         int dy = touchPoint.y - _penDownPosition.y;
         if (dx * dx + dy * dy > 7 * 7)
         {
-            bool shouldScrollStart = (_mode == Mode::HorizontalGrid || _mode == Mode::HorizontalList)
-                ? (std::abs(touchPoint.x - _penDownPosition.x) > std::abs(touchPoint.y - _penDownPosition.y))
-                : (std::abs(touchPoint.x - _penDownPosition.x) < std::abs(touchPoint.y - _penDownPosition.y));
+            bool allowSwipeLeft = !IsHorizontal() || (_penDownPosition.x >= _position.x + _width - 28);
+            if (_swipeLeftCallback && allowSwipeLeft && dx < -18 && std::abs(dx) > std::abs(dy) * 2)
+            {
+                for (u32 i = _viewPoolFreeCount; i < _viewPoolTotalCount; i++)
+                {
+                    _viewPool[i].view->HandlePenUp(Point(-1, -1), focusManager);
+                }
+                _penDown = false;
+                _wasCoastingOnPenDown = false;
+
+                int itemIdx = FindItemIndexAtPoint(_penDownPosition);
+                if (itemIdx < 0 && _selectedItem)
+                    itemIdx = _selectedItem->itemIdx;
+                if (itemIdx >= 0)
+                {
+                    SetSelectedItem(itemIdx);
+                    if (_selectedItem)
+                        focusManager.Focus(_selectedItem->view);
+                    _swipeLeftCallback(itemIdx, _swipeLeftArg);
+                }
+                return;
+            }
+
+            bool shouldScrollStart = IsHorizontal()
+                ? (std::abs(dx) > std::abs(dy))
+                : (std::abs(dx) < std::abs(dy));
 
             if (shouldScrollStart)
             {
                 _hasScrollStarted = true;
+                int startAxis = IsHorizontal() ? _penDownPosition.x : _penDownPosition.y;
+                int curAxis = IsHorizontal() ? touchPoint.x : touchPoint.y;
+                _kineticScroller.BeginDrag(startAxis);
+                _kineticScroller.UpdateDrag(curAxis);
             }
             else
             {
@@ -406,56 +481,38 @@ void RecyclerView::HandlePenMove(const Point& touchPoint, FocusManager& focusMan
     }
     else
     {
-        int newScrollOffset;
-        if (_mode == Mode::HorizontalGrid || _mode == Mode::HorizontalList)
-        {
-            newScrollOffset = _penDownScrollOffset + touchPoint.x - _penDownPosition.x;
-            if (-newScrollOffset < 0)
-            {
-                newScrollOffset = 0;
-                _penDownScrollOffset = 0;
-                _penDownPosition.x = touchPoint.x;
-            }
-            else if (newScrollOffset < GetMaxScrollOffset())
-            {
-                newScrollOffset = GetMaxScrollOffset();
-                _penDownScrollOffset = newScrollOffset;
-                _penDownPosition.x = touchPoint.x;
-            }
-        }
-        else
-        {
-            newScrollOffset = _penDownScrollOffset + touchPoint.y - _penDownPosition.y;
-            if (-newScrollOffset < 0)
-            {
-                newScrollOffset = 0;
-                _penDownScrollOffset = 0;
-                _penDownPosition.y = touchPoint.y;
-            }
-            else if (newScrollOffset < GetMaxScrollOffset())
-            {
-                newScrollOffset = GetMaxScrollOffset();
-                _penDownScrollOffset = newScrollOffset;
-                _penDownPosition.y = touchPoint.y;
-            }
-        }
-
-        SetScrollOffset(newScrollOffset, false);
+        int curAxis = IsHorizontal() ? touchPoint.x : touchPoint.y;
+        _kineticScroller.UpdateDrag(curAxis);
     }
 }
 
 void RecyclerView::HandlePenUp(const Point& lastTouchPoint, FocusManager& focusManager)
 {
-    for (u32 i = _viewPoolFreeCount; i < _viewPoolTotalCount; i++)
+    if (_scrollbarDragging)
     {
-        _viewPool[i].view->HandlePenUp(lastTouchPoint, focusManager);
-        if (focusManager.GetCurrentFocus().GetPointer() == _viewPool[i].view.GetPointer())
+        _scrollbarDragging = false;
+        return;
+    }
+
+    if (_hasScrollStarted)
+    {
+        _kineticScroller.EndDrag();
+    }
+    else if (!_wasCoastingOnPenDown)
+    {
+        for (u32 i = _viewPoolFreeCount; i < _viewPoolTotalCount; i++)
         {
-            SetSelectedItem(_viewPool[i].itemIdx);
+            _viewPool[i].view->HandlePenUp(lastTouchPoint, focusManager);
+            if (focusManager.GetCurrentFocus().GetPointer() == _viewPool[i].view.GetPointer())
+            {
+                SetSelectedItem(_viewPool[i].itemIdx);
+            }
         }
     }
 
     _penDown = false;
+    _hasScrollStarted = false;
+    _wasCoastingOnPenDown = false;
 }
 
 Point RecyclerView::GetItemPosition(int itemIdx)
@@ -608,9 +665,9 @@ void RecyclerView::SetSelectedItem(int itemIdx)
     EnsureVisible(itemIdx, true);
 }
 
-int RecyclerView::GetMaxScrollOffset()
+int RecyclerView::GetMaxScrollOffset() const
 {
-    if (_mode == Mode::HorizontalGrid || _mode == Mode::HorizontalList)
+    if (IsHorizontal())
     {
         int totalColumns = (_itemCount + _rows - 1) / _rows;
         int contentWidth = totalColumns * _itemWidth + (totalColumns - 1) * _xSpacing + _xPadding * 2;
@@ -630,18 +687,18 @@ void RecyclerView::SetScrollOffset(int offset, bool animate)
 
     if (!animate)
     {
-        _scrollOffsetAnimator = Animator<int>(offset);
+        _kineticScroller.SetImmediate(offset);
     }
     else
     {
-        if (std::abs(offset - _scrollOffsetAnimator.GetTargetValue()) <= 128)
+        if (std::abs(offset - _kineticScroller.GetTargetValue()) <= 128)
         {
-            _scrollOffsetAnimator.Goto(offset,
+            _kineticScroller.AnimateTo(offset,
                 md::sys::motion::duration::medium1, &md::sys::motion::easing::emphasized);
         }
         else
         {
-            _scrollOffsetAnimator.Goto(offset,
+            _kineticScroller.AnimateTo(offset,
                 md::sys::motion::duration::long2, &md::sys::motion::easing::standard);
         }
     }
@@ -652,7 +709,7 @@ void RecyclerView::EnsureVisible(int itemIdx, bool animate)
     const auto itemPosition = GetItemPosition(itemIdx);
     int minItemScrollOffset;
     int maxItemScollOffset;
-    if (_mode == Mode::HorizontalGrid || _mode == Mode::HorizontalList)
+    if (IsHorizontal())
     {
         minItemScrollOffset = -itemPosition.x + _xPadding;
         maxItemScollOffset = -itemPosition.x + _width - _itemWidth - _xPadding;
@@ -662,9 +719,118 @@ void RecyclerView::EnsureVisible(int itemIdx, bool animate)
         minItemScrollOffset = -itemPosition.y + _yPadding;
         maxItemScollOffset = -itemPosition.y + _height - _itemHeight - _yPadding;
     }
-    int targetScrollOffset = std::clamp(_scrollOffsetAnimator.GetTargetValue(), minItemScrollOffset, maxItemScollOffset);
-    if (targetScrollOffset != _scrollOffsetAnimator.GetTargetValue())
+    int targetScrollOffset = std::clamp(_kineticScroller.GetTargetValue(), minItemScrollOffset, maxItemScollOffset);
+    if (targetScrollOffset != _kineticScroller.GetTargetValue())
     {
         SetScrollOffset(targetScrollOffset, animate);
     }
+}
+
+void RecyclerView::GetScrollbarGeometry(Rectangle& hitRect, Rectangle& trackRect, Rectangle& thumbRect) const
+{
+    int maxScroll = -GetMaxScrollOffset();
+    if (maxScroll <= 0)
+    {
+        hitRect = Rectangle(0, 0, 0, 0);
+        trackRect = Rectangle(0, 0, 0, 0);
+        thumbRect = Rectangle(0, 0, 0, 0);
+        return;
+    }
+
+    int curScroll = std::clamp(-_kineticScroller.GetValue(), 0, maxScroll);
+    if (IsHorizontal())
+    {
+        int trackLen = std::max(24, _width - 8);
+        int contentLen = _width + maxScroll;
+        int thumbLen = std::clamp(trackLen * _width / contentLen, 18, trackLen);
+        int thumbOffset = (trackLen - thumbLen) * curScroll / maxScroll;
+        int trackX = _position.x + 4;
+        int trackY = _position.y + _height - 5;
+        hitRect = Rectangle(_position.x, _position.y + _height - 14, _width, 14);
+        trackRect = Rectangle(trackX, trackY, trackLen, 3);
+        thumbRect = Rectangle(trackX + thumbOffset, trackY - 1, thumbLen, 4);
+    }
+    else
+    {
+        int trackLen = std::max(24, _height - 8);
+        int contentLen = _height + maxScroll;
+        int thumbLen = std::clamp(trackLen * _height / contentLen, 18, trackLen);
+        int thumbOffset = (trackLen - thumbLen) * curScroll / maxScroll;
+        int trackX = _position.x + _width - 5;
+        int trackY = _position.y + 4;
+        hitRect = Rectangle(_position.x + _width - 14, _position.y, 14, _height);
+        trackRect = Rectangle(trackX, trackY, 3, trackLen);
+        thumbRect = Rectangle(trackX - 1, trackY + thumbOffset, 4, thumbLen);
+    }
+}
+
+int RecyclerView::ComputeScrollOffsetFromTouch(const Point& touchPoint) const
+{
+    Rectangle hitRect(0, 0, 0, 0);
+    Rectangle trackRect(0, 0, 0, 0);
+    Rectangle thumbRect(0, 0, 0, 0);
+    GetScrollbarGeometry(hitRect, trackRect, thumbRect);
+    int maxScroll = -GetMaxScrollOffset();
+    if (maxScroll <= 0)
+        return 0;
+
+    if (IsHorizontal())
+    {
+        int usable = std::max(1, trackRect.GetWidth() - thumbRect.GetWidth());
+        int pos = std::clamp(touchPoint.x - trackRect.GetLeft() - thumbRect.GetWidth() / 2, 0, usable);
+        return -(pos * maxScroll / usable);
+    }
+    else
+    {
+        int usable = std::max(1, trackRect.GetHeight() - thumbRect.GetHeight());
+        int pos = std::clamp(touchPoint.y - trackRect.GetTop() - thumbRect.GetHeight() / 2, 0, usable);
+        return -(pos * maxScroll / usable);
+    }
+}
+
+int RecyclerView::FindItemIndexAtPoint(const Point& touchPoint) const
+{
+    for (u32 i = _viewPoolFreeCount; i < _viewPoolTotalCount; i++)
+    {
+        if (_viewPool[i].itemIdx >= 0 && _viewPool[i].view->GetBounds().Contains(touchPoint))
+        {
+            return _viewPool[i].itemIdx;
+        }
+    }
+    return -1;
+}
+
+static void drawSolidQuad(const Rectangle& rect, u32 z, u32 alpha, u32 polygonId, const Rgb<5, 5, 5>& color)
+{
+    Gx::PolygonAttr(GX_LIGHTMASK_NONE, GX_POLYGON_MODE_MODULATE, GX_DISPLAY_MODE_FRONT,
+        false, false, false, GX_DEPTH_FUNC_LESS, false, alpha, polygonId);
+    Gx::TexImageParam(0, false, false, false, false, GX_TEXSIZE_8,
+        GX_TEXSIZE_8, GX_TEXFMT_NONE, false, GX_TEXGEN_NONE);
+    Gx::Color(color);
+    Gx::Begin(GX_PRIMITIVE_QUAD);
+    REG_GX_VTX_16 = GX_VTX_PACK(rect.GetLeft() << 6, rect.GetTop() << 3);
+    REG_GX_VTX_16 = static_cast<u16>(z << 6);
+    REG_GX_VTX_XY = GX_VTX_PACK(rect.GetLeft() << 6, rect.GetBottom() << 3);
+    REG_GX_VTX_XY = GX_VTX_PACK(rect.GetRight() << 6, rect.GetBottom() << 3);
+    REG_GX_VTX_XY = GX_VTX_PACK(rect.GetRight() << 6, rect.GetTop() << 3);
+    Gx::End();
+}
+
+void RecyclerView::DrawScrollbar(GraphicsContext& graphicsContext) const
+{
+    if (_itemCount == 0 || GetMaxScrollOffset() >= 0)
+        return;
+
+    Rectangle hitRect(0, 0, 0, 0);
+    Rectangle trackRect(0, 0, 0, 0);
+    Rectangle thumbRect(0, 0, 0, 0);
+    GetScrollbarGeometry(hitRect, trackRect, thumbRect);
+    if (!graphicsContext.IsVisible(trackRect))
+        return;
+
+    Gx::MtxIdentity();
+    u32 trackAlpha = std::max(4, _scrollbarAlpha / 3);
+    u32 thumbAlpha = std::max(8, _scrollbarAlpha);
+    drawSolidQuad(trackRect, 16, trackAlpha, 60, _scrollbarTrackColor);
+    drawSolidQuad(thumbRect, 15, thumbAlpha, 61, _scrollbarThumbColor);
 }

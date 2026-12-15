@@ -12,6 +12,13 @@ class IIconRepository;
 class IBannerRepository;
 class ICheatRepository;
 
+enum class RomBrowserViewMode
+{
+    Filesystem,
+    Favorites,
+    Recent
+};
+
 class IRomBrowserController
 {
 public:
@@ -22,9 +29,18 @@ public:
     virtual void LaunchFile(const FileInfo& fileInfo) = 0;
     virtual void ShowGameInfo(const FileInfo& fileInfo) = 0;
     virtual void HideGameInfo() = 0;
+    virtual void ShowCheats(const FileInfo& fileInfo) = 0;
+    virtual void HideCheats() = 0;
     virtual void ShowDisplaySettings() = 0;
     virtual void HideDisplaySettings() = 0;
     virtual void GotoSettingsScreen() = 0;
+    virtual void CycleLayout() = 0;
+    virtual void ToggleFavoritesView() = 0;
+    virtual void ToggleRecentView() = 0;
+    virtual void ToggleFavorite(const FileInfo& fileInfo) = 0;
+    virtual bool IsFavorite(const FileInfo& fileInfo) const = 0;
+    virtual RomBrowserViewMode GetViewMode() const = 0;
+    virtual const char* GetCurrentFolderPath() const = 0;
 
     virtual void Update() = 0;
 

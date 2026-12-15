@@ -4,5 +4,6 @@
 enum class DialogType
 {
     // Dialog,
-    BottomSheet
+    BottomSheet,
+    SideDrawer
 };

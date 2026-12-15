@@ -20,6 +20,7 @@
 #include "romBrowser/DisplayMode/RomBrowserDisplayModeFactory.h"
 #include "romBrowser/Theme/Material/MaterialThemeFileIconFactory.h"
 #include "romBrowser/views/NdsGameDetailsBottomSheetView.h"
+#include "romBrowser/views/GameContextDrawerView.h"
 #include "romBrowser/views/cheats/CheatsBottomSheetView.h"
 #include "romBrowser/views/DisplaySettingsBottomSheetView.h"
 #include "bgm/AudioStreamPlayer.h"
@@ -180,6 +181,11 @@ void App::Run()
         return TaskResult<void>::Completed();
     });
 
+    if ((_keyInputSource.Sample() & InputKey::B) != InputKey::None)
+    {
+        _romBrowserController.TryQuickBootLastGame();
+    }
+
     _fadeAnimator = Animator(16, 0, 16, &md::sys::motion::easing::linear);
 
     MainLoop();
@@ -249,9 +255,14 @@ void App::HandleTrigger(RomBrowserStateTrigger trigger, RomBrowserState newState
     switch (trigger)
     {
         case RomBrowserStateTrigger::None:
-        case RomBrowserStateTrigger::Launch:
         case RomBrowserStateTrigger::GotoSettingsScreen:
         {
+            break;
+        }
+        case RomBrowserStateTrigger::Launch:
+        {
+            if (_dialogPresenter.IsBottomSheetVisible())
+                _dialogPresenter.CloseDialog();
             break;
         }
         case RomBrowserStateTrigger::ShowGameInfo:
@@ -262,6 +273,16 @@ void App::HandleTrigger(RomBrowserStateTrigger trigger, RomBrowserState newState
         case RomBrowserStateTrigger::HideGameInfo:
         {
             HandleHideGameInfoTrigger();
+            break;
+        }
+        case RomBrowserStateTrigger::ShowCheats:
+        {
+            HandleShowCheatsTrigger();
+            break;
+        }
+        case RomBrowserStateTrigger::HideCheats:
+        {
+            HandleHideCheatsTrigger();
             break;
         }
         case RomBrowserStateTrigger::ShowDisplaySettings:
@@ -276,6 +297,8 @@ void App::HandleTrigger(RomBrowserStateTrigger trigger, RomBrowserState newState
         }
         case RomBrowserStateTrigger::Navigate:
         {
+            if (_dialogPresenter.IsBottomSheetVisible())
+                _dialogPresenter.CloseDialog();
             HandleNavigateTrigger();
             break;
         }
@@ -294,18 +317,31 @@ void App::HandleTrigger(RomBrowserStateTrigger trigger, RomBrowserState newState
 
 void App::HandleShowGameInfoTrigger()
 {
-    // auto gameInfoDialog = std::make_unique<NdsGameDetailsBottomSheetView>(
-    //     &_romBrowserController, &_theme->GetMaterialColorScheme(), _theme->GetFontRepository());
-    // gameInfoDialog->SetGraphics(_chipViewVram);
-    // _dialogPresenter.ShowDialog(std::move(gameInfoDialog));
+    auto contextDrawer = GameContextDrawerView::CreateShared(
+        _romBrowserController.GetTriggerFileInfo(),
+        &_romBrowserController,
+        _theme->GetThemeFileIconFactory(),
+        &_theme->GetMaterialColorScheme(),
+        _theme->GetFontRepository());
+    _dialogPresenter.ShowDialog(std::move(contextDrawer));
+}
 
+void App::HandleHideGameInfoTrigger()
+{
+    _dialogPresenter.CloseDialog();
+    if (!_dialogPresenter.GetOldFocus())
+        _romBrowserBottomScreenView->Focus(_focusManager);
+}
+
+void App::HandleShowCheatsTrigger()
+{
     auto cheatsViewModel = SharedPtr<CheatsViewModel>::MakeShared(_romBrowserController.GetTriggerFileInfo(), &_romBrowserController);
     auto cheatsDialog = CheatsBottomSheetView::CreateShared(
         std::move(cheatsViewModel), &_theme->GetMaterialColorScheme(), _theme->GetFontRepository(), &_focusManager);
     _dialogPresenter.ShowDialog(std::move(cheatsDialog));
 }
 
-void App::HandleHideGameInfoTrigger()
+void App::HandleHideCheatsTrigger()
 {
     _dialogPresenter.CloseDialog();
     if (!_dialogPresenter.GetOldFocus())
@@ -343,7 +379,9 @@ void App::HandleFolderLoadDoneTrigger()
         _romBrowserController.GetRomBrowserViewModel(),
         displayMode,
         _theme->GetThemeFileIconFactory(),
-        _theme->GetRomBrowserViewFactory());
+        _theme->GetRomBrowserViewFactory(),
+        &_theme->GetMaterialColorScheme(),
+        _theme->GetFontRepository());
     _romBrowserTopScreenView->InitVram(_subVramContext);
     _romBrowserBottomScreenView->RomBrowserViewModelInvalidated(_mainVramContext);
     if (!_focusManager.GetCurrentFocus())
@@ -368,7 +406,9 @@ void App::HandleChangeDisplayModeTrigger(RomBrowserState newState)
         _romBrowserController.GetRomBrowserViewModel(),
         displayMode,
         _theme->GetThemeFileIconFactory(),
-        _theme->GetRomBrowserViewFactory());
+        _theme->GetRomBrowserViewFactory(),
+        &_theme->GetMaterialColorScheme(),
+        _theme->GetFontRepository());
     _romBrowserTopScreenView->InitVram(_subVramContext);
     _romBrowserBottomScreenView->RomBrowserViewModelInvalidated(_mainVramContext);
     if (newState == RomBrowserState::Browser)

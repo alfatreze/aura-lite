@@ -13,9 +13,24 @@ RomBrowserView::RomBrowserView(
     : _viewModel(std::move(viewModel)), _isVertical(displayMode.IsVertical())
 {
     _fileGridView = displayMode.CreateRecyclerView(romBrowserViewFactory);
+    _fileGridView->SetSwipeLeftCallback(OnSwipeLeft, this);
     AddChildTail(_fileGridView.GetPointer());
     _fileRecyclerAdapter = displayMode.CreateRecyclerAdapter(
         _viewModel.GetPointer(), themeFileIconFactory, romBrowserViewFactory, vblankTextureLoader);
+}
+
+void RomBrowserView::OnSwipeLeft(int itemIndex, void* arg)
+{
+    auto* self = static_cast<RomBrowserView*>(arg);
+    if (!self->_viewModel.IsValid())
+        return;
+
+    auto& fileInfoManager = self->_viewModel->GetFileInfoManager();
+    if (itemIndex >= 0 && (u32)itemIndex < fileInfoManager.GetItemCount())
+    {
+        self->_viewModel->SetSelectedItem(itemIndex);
+        self->_viewModel->GetRomBrowserController()->ShowGameInfo(fileInfoManager.GetItem(itemIndex));
+    }
 }
 
 void RomBrowserView::InitVram(const VramContext& vramContext)

@@ -18,6 +18,21 @@ public:
         _romBrowserController->ShowDisplaySettings();
     }
 
+    void ToggleFavoritesView()
+    {
+        _romBrowserController->ToggleFavoritesView();
+    }
+
+    void ToggleRecentView()
+    {
+        _romBrowserController->ToggleRecentView();
+    }
+
+    RomBrowserViewMode GetViewMode() const
+    {
+        return _romBrowserController->GetViewMode();
+    }
+
     constexpr RomBrowserLayout GetRomBrowserLayout() const
     {
         return _romBrowserController->GetRomBrowserDisplaySettings().layout;

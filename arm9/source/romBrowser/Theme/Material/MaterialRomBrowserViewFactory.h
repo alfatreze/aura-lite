@@ -68,7 +68,7 @@ public:
 
     Point GetTopCoverPosition() const override
     {
-        return Point(75, 18);
+        return Point(75, 21);
     }
 
 private:

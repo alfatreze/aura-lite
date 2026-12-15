@@ -19,18 +19,25 @@ public:
     RomBrowserController(IAppSettingsService* appSettingsService,
         TaskQueueBase* ioTaskQueue, TaskQueueBase* bgTaskQueue);
 
-    void NavigateUp() override
-    {
-        NavigateToPath("..");
-    }
-
+    void NavigateUp() override;
     void NavigateToPath(const TCHAR* name) override;
     void LaunchFile(const FileInfo& fileInfo) override;
     void ShowGameInfo(const FileInfo& fileInfo) override;
     void HideGameInfo() override;
+    void ShowCheats(const FileInfo& fileInfo) override;
+    void HideCheats() override;
     void ShowDisplaySettings() override;
     void HideDisplaySettings() override;
     void GotoSettingsScreen() override;
+    void CycleLayout() override;
+    void ToggleFavoritesView() override;
+    void ToggleRecentView() override;
+    void ToggleFavorite(const FileInfo& fileInfo) override;
+    bool IsFavorite(const FileInfo& fileInfo) const override;
+    RomBrowserViewMode GetViewMode() const override { return _viewMode; }
+    const char* GetCurrentFolderPath() const override { return _currentFolderPath; }
+
+    bool TryQuickBootLastGame();
 
     void Update() override;
 
@@ -67,6 +74,10 @@ private:
     RomBrowserStateMachine _stateMachine;
     TCHAR _navigatePath[256];
     TCHAR* _navigateFileName;
+    TCHAR _currentFolderPath[256] = "/";
+    TCHAR _lastFilesystemDir[256] = "/";
+    RomBrowserViewMode _viewMode = RomBrowserViewMode::Filesystem;
+    RomBrowserViewMode _pendingViewMode = RomBrowserViewMode::Filesystem;
     FileInfo _triggerFileInfo;
     QueueTask<void> _navigateTask;
     bool _saveSettingsPending = false;
@@ -82,6 +93,8 @@ private:
     void HandleLaunchTrigger();
     void HandleChangeDisplayModeTrigger();
     void HandleGotoSettingsScreenTrigger();
+    void GetFullPathForFile(const FileInfo& fileInfo, char* outPath, u32 maxLen) const;
+    void RecordRecentFile(const char* fullPath);
     void UpdateLastUsedFilepath();
     void SetPicoLoaderParams() const;
     void LoadCheats() const;
