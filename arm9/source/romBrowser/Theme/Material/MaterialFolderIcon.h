@@ -1,4 +1,5 @@
 #pragma once
+#include "core/math/RgbMixer.h"
 #include "MaterialFileIcon.h"
 #include "largeFolderIcon.h"
 #include "themes/material/MaterialColorScheme.h"
@@ -18,12 +19,12 @@ protected:
 
     Rgb<8, 8, 8> GetIconColor() const override
     {
-        return _materialColorScheme->tertiaryContainer;
+        return RgbMixer::Lerp(_materialColorScheme->primary, _materialColorScheme->secondaryContainer, 54, 100);
     }
 
     Rgb<8, 8, 8> GetTextColor() const override
     {
-        return _materialColorScheme->onTertiaryContainer;
+        return _materialColorScheme->onPrimary;
     }
 
     int GetTextYOffset() const override { return 10; }

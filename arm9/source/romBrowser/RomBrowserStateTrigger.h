@@ -15,5 +15,7 @@ enum class RomBrowserStateTrigger
     Launch,
     ShowDisplaySettings,
     HideDisplaySettings,
+    ShowToolsHub,
+    HideToolsHub,
     GotoSettingsScreen
 };

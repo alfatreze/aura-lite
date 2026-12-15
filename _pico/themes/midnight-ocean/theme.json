@@ -1,0 +1,12 @@
+{
+    "type": "sakura",
+    "name": "Midnight Ocean",
+    "description": "Deep abyssal twilight with bioluminescent cyan accents and drifting petals.",
+    "author": "Abel Santos",
+    "primaryColor": {
+        "r": 92,
+        "g": 204,
+        "b": 245
+    },
+    "darkTheme": true
+}

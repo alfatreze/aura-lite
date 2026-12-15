@@ -37,6 +37,13 @@ public:
         _cover = std::move(cover);
     }
 
+    void SetRenderBox(int width, int height, u8 tint = 31)
+    {
+        _renderWidth = width;
+        _renderHeight = height;
+        _tint = tint;
+    }
+
     void ClearCover()
     {
         _vblankTextureLoader->CancelLoad(_textureLoadRequest);
@@ -57,6 +64,9 @@ private:
     VBlankTextureLoadRequest _textureLoadRequest;
     u32 _texVramOffset = 0;
     u32 _plttVramOffset = 0;
+    int _renderWidth = COVER_WIDTH;
+    int _renderHeight = COVER_HEIGHT;
+    u8 _tint = 31;
     RomBrowserItemInputHandler _inputHandler;
 
     MaterialCoverView(std::unique_ptr<IRomBrowserItemViewModel> viewModel, VBlankTextureLoader* vblankTextureLoader)

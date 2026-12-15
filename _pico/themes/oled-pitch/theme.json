@@ -1,0 +1,12 @@
+{
+    "type": "sakura",
+    "name": "OLED Pitch",
+    "description": "Ultra-deep indigo night stage crafted for luminous focus rings.",
+    "author": "Abel Santos",
+    "primaryColor": {
+        "r": 148,
+        "g": 156,
+        "b": 255
+    },
+    "darkTheme": true
+}

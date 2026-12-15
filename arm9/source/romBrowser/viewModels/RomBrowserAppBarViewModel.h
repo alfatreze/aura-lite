@@ -20,6 +20,11 @@ public:
         _romBrowserController->ShowDisplaySettings();
     }
 
+    void ShowToolsHub()
+    {
+        _romBrowserController->ShowToolsHub();
+    }
+
     void ShowSearch()
     {
         _romBrowserController->ShowSearch();

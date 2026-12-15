@@ -27,16 +27,17 @@ namespace
 
     constexpr NoteToolBtn TOOLBAR_BUTTONS[] =
     {
-        { 0,   4,  21 }, // Ink
-        { 1,  24,  41 }, // Sakura
-        { 2,  44,  61 }, // Cobalt
-        { 3,  64,  81 }, // Matcha
-        { 4,  86, 113 }, // Eraser
-        { 5, 117, 142 }, // Size
-        { 6, 146, 175 }, // Clear
-        { 7, 179, 198 }, // Prev page
-        { 8, 201, 220 }, // Next page
-        { 9, 224, 252 }, // Save & OK
+        { 0,   3,  17 }, // Ink swatch
+        { 1,  19,  33 }, // Sakura swatch
+        { 2,  35,  49 }, // Cobalt swatch
+        { 3,  51,  65 }, // Matcha swatch
+        { 4,  68,  91 }, // Eraser
+        { 5,  93, 112 }, // Size
+        { 6, 114, 139 }, // Undo
+        { 7, 141, 163 }, // Clear
+        { 8, 166, 182 }, // Prev page
+        { 9, 184, 200 }, // Next page
+        { 10, 204, 252 }, // Save & OK
     };
 
     void writeLe16(u8* p, u16 v)
@@ -75,29 +76,39 @@ void GameNotesProcess::BuildPalette()
         SakuraColorPalette::ResolveForStandalone(_appSettingsService.GetAppSettings(), primary, darkMode);
     }
 
+    Rgb<8, 8, 8> inkAccent = SakuraColorPalette::ContrastAccentInk(primary, darkMode);
+    _pal.darkMode = darkMode;
+    _pal.accR = primary.r;
+    _pal.accG = primary.g;
+    _pal.accB = primary.b;
+
     if (darkMode)
     {
-        _pal.paper = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(22, 18, 28));
-        _pal.ruleLine = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(38, 30, 48));
-        _pal.barBg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(34, 24, 42));
-        _pal.cardBg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(30, 22, 38));
-        _pal.border = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(64, 48, 78));
-        _pal.text = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(246, 236, 242));
-        _pal.muted = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(168, 146, 168));
+        _pal.paper = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(20, 15, 32));
+        _pal.ruleLine = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(58, 46, 82));
+        _pal.barBg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(28, 21, 44));
+        _pal.cardBg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(33, 25, 50));
+        _pal.border = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(84, 64, 110));
+        _pal.glass = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(255, 255, 255));
+        _pal.text = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(249, 243, 252));
+        _pal.muted = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(176, 158, 194));
+        _pal.onAccent = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(20, 12, 28));
         _pal.pen[1] = _pal.text;
     }
     else
     {
-        _pal.paper = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(252, 248, 244));
-        _pal.ruleLine = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(226, 214, 222));
-        _pal.barBg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(240, 224, 234));
-        _pal.cardBg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(246, 234, 240));
-        _pal.border = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(208, 182, 198));
-        _pal.text = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(42, 32, 38));
-        _pal.muted = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(126, 104, 118));
+        _pal.paper = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(253, 249, 251));
+        _pal.ruleLine = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(212, 198, 216));
+        _pal.barBg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(244, 232, 240));
+        _pal.cardBg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(255, 252, 254));
+        _pal.border = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(198, 174, 206));
+        _pal.glass = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(92, 68, 116));
+        _pal.text = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(32, 22, 40));
+        _pal.muted = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(110, 92, 124));
+        _pal.onAccent = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(255, 252, 255));
         _pal.pen[1] = _pal.text;
     }
-    _pal.accent = BitmapCanvas::ToDs16(primary);
+    _pal.accent = BitmapCanvas::ToDs16(inkAccent);
     _pal.pen[0] = _pal.paper;
     _pal.pen[2] = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(242, 108, 158)); // Sakura
     _pal.pen[3] = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(92, 166, 250));  // Cobalt
@@ -297,54 +308,60 @@ void GameNotesProcess::DrawBrushLine(int x0, int y0, int x1, int y1, int r, u8 i
 void GameNotesProcess::RenderTopScreen()
 {
     u16* buf = _topBackBuf.get();
-    BitmapCanvas::Clear(buf, _pal.paper);
+    if (_pal.darkMode)
+        BitmapCanvas::RenderAuraBackdrop(buf, 22, 16, 35, 32, 22, 50, 128, 70, 100, _pal.accR, _pal.accG, _pal.accB, 46, 44, 24);
+    else
+        BitmapCanvas::RenderAuraBackdrop(buf, 253, 247, 253, 242, 232, 246, 128, 70, 100, _pal.accR, _pal.accG, _pal.accB, 42, 44, 22);
 
-    // Header banner
-    BitmapCanvas::FillRect(buf, 0, 0, 256, 22, _pal.barBg);
-    BitmapCanvas::FillRect(buf, 0, 22, 256, 1, _pal.border);
-    BitmapCanvas::DrawText(buf, 8, 7, "SAKURA GAME NOTES", 20, _pal.accent);
-
+    // Header
+    BitmapCanvas::DrawTextAA(buf, kFontBody, 10, 4, "Game Notes", _pal.accent);
     char pageStr[16];
-    mini_snprintf(pageStr, sizeof(pageStr), "Page %02d/%02d", _currentPage + 1, PAGE_COUNT);
-    BitmapCanvas::DrawText(buf, 186, 7, pageStr, 12, _pal.text);
+    mini_snprintf(pageStr, sizeof(pageStr), "Page %02d / %02d", _currentPage + 1, PAGE_COUNT);
+    BitmapCanvas::DrawTextRightAA(buf, kFontCaption, 246, 5, pageStr, _pal.text);
 
-    // Context card
-    BitmapCanvas::FillRect(buf, 8, 32, 240, 42, _pal.cardBg);
-    BitmapCanvas::FillRect(buf, 8, 32, 3, 42, _pal.accent);
-    BitmapCanvas::DrawText(buf, 16, 38, "ACTIVE CONTEXT", 18, _pal.muted);
-    BitmapCanvas::DrawText(buf, 16, 52, _contextTitle, 36, _pal.text);
+    // Context card (y = 24..64)
+    BitmapCanvas::DrawRoundedCard(buf, 8, 24, 240, 40, 10, _pal.cardBg, _pal.darkMode ? 215 : 238, _pal.glass, 32);
+    BitmapCanvas::FillRoundedRect(buf, 13, 30, 3, 28, 2, _pal.accent, 255);
+    BitmapCanvas::DrawTextAA(buf, kFontCaption, 22, 27, "Notebook Context", _pal.muted);
+    BitmapCanvas::DrawTextAA(buf, kFontBody, 22, 41, _contextTitle, _pal.text, 160);
 
-    const char* status = _dirty ? "Unsaved edits" : (_pageUsed[_currentPage] ? "Saved" : "Blank page");
-    BitmapCanvas::DrawText(buf, 16, 64, status, 24, _dirty ? _pal.accent : _pal.muted);
+    const char* status = _dirty ? "Unsaved" : (_pageUsed[_currentPage] ? "Saved" : "Blank");
+    BitmapCanvas::FillCircleAlpha(buf, 194, 48, 3, _dirty ? _pal.accent : (_pageUsed[_currentPage] ? _pal.pen[4] : _pal.muted), 255);
+    BitmapCanvas::DrawTextRightAA(buf, kFontCaption, 240, 42, status, _dirty ? _pal.accent : _pal.muted);
 
-    // 16-page thumbnail strip (2 rows of 8)
-    BitmapCanvas::DrawText(buf, 8, 84, "NOTEBOOK PAGES (1-16)", 24, _pal.muted);
+    // 16-page rounded thumbnail pills (2 rows of 8, y = 84..140)
+    BitmapCanvas::DrawTextAA(buf, kFontCaption, 10, 69, "Pages (1 - 16)", _pal.muted);
     for (int i = 0; i < PAGE_COUNT; ++i)
     {
         int col = i & 7;
         int row = i >> 3;
         int bx = 8 + col * 30;
-        int by = 96 + row * 24;
+        int by = 85 + row * 28;
         bool active = (i == _currentPage);
-        u16 boxBg = active ? _pal.accent : _pal.cardBg;
-        u16 numFg = active ? _pal.paper : (_pageUsed[i] ? _pal.text : _pal.muted);
 
-        BitmapCanvas::FillRect(buf, bx, by, 26, 20, _pal.border);
-        BitmapCanvas::FillRect(buf, bx + 1, by + 1, 24, 18, boxBg);
+        if (active)
+        {
+            BitmapCanvas::DrawRoundedCard(buf, bx, by, 27, 23, 7, _pal.accent, 240, _pal.text, 120);
+        }
+        else
+        {
+            BitmapCanvas::DrawRoundedCard(buf, bx, by, 27, 23, 7, _pal.cardBg, _pal.darkMode ? 200 : 230, _pal.glass, 32);
+        }
 
+        u16 numFg = active ? _pal.onAccent : (_pageUsed[i] ? _pal.text : _pal.muted);
         char numBuf[4];
         mini_snprintf(numBuf, sizeof(numBuf), "%02d", i + 1);
-        BitmapCanvas::DrawText(buf, bx + 6, by + 5, numBuf, 3, numFg);
+        BitmapCanvas::DrawTextCenteredInBox(buf, kFontCaption, bx, by, 27, 17, numBuf, numFg);
         if (_pageUsed[i])
         {
-            BitmapCanvas::FillRect(buf, bx + 10, by + 14, 6, 2, active ? _pal.paper : _pal.accent);
+            BitmapCanvas::FillCircleAlpha(buf, bx + 13, by + 18, 2, active ? _pal.onAccent : _pal.accent, 255);
         }
     }
 
-    // Controls footer card
-    BitmapCanvas::FillRect(buf, 8, 150, 240, 34, _pal.cardBg);
-    BitmapCanvas::DrawText(buf, 14, 156, "Stylus: Sketch   L/R: Switch Page", 38, _pal.text);
-    BitmapCanvas::DrawText(buf, 14, 169, "Y: Undo  X: Size  B/START: Save&Exit", 38, _pal.muted);
+    // Controls footer card (y = 148..182)
+    BitmapCanvas::DrawRoundedCard(buf, 8, 148, 240, 34, 9, _pal.cardBg, _pal.darkMode ? 205 : 235, _pal.glass, 28);
+    BitmapCanvas::DrawTextCenteredAA(buf, kFontCaption, 128, 151, "Stylus: Sketch  \x01  L/R: Switch Page", _pal.text);
+    BitmapCanvas::DrawTextCenteredAA(buf, kFontCaption, 128, 165, "Y: Undo  \x01  X: Size  \x01  B/START: Save & Exit", _pal.muted);
 
     DC_FlushRange(buf, 256 * 192 * 2);
 }
@@ -353,47 +370,57 @@ void GameNotesProcess::RenderBottomScreen()
 {
     u16* buf = _bottomBackBuf.get();
 
-    // Top toolbar (y = 0..23)
+    // Aura glass toolbar (y = 0..23)
     BitmapCanvas::FillRect(buf, 0, 0, 256, TOOLBAR_H - 1, _pal.barBg);
-    BitmapCanvas::FillRect(buf, 0, TOOLBAR_H - 1, 256, 1, _pal.border);
+    BitmapCanvas::DrawHorizontalDivider(buf, 0, TOOLBAR_H - 1, 256, _pal.border, 180);
 
-    // 4 color swatches
+    // 4 true circular 1:1 color swatches
     for (int i = 0; i < 4; ++i)
     {
         const auto& btn = TOOLBAR_BUTTONS[i];
+        int cx = (btn.x0 + btn.x1) / 2;
+        int cy = 11;
         bool selected = (!_eraser && _activePen == static_cast<u8>(i + 1));
-        u16 frame = selected ? _pal.accent : _pal.border;
-        BitmapCanvas::FillRect(buf, btn.x0, 3, btn.x1 - btn.x0 + 1, 17, frame);
-        BitmapCanvas::FillRect(buf, btn.x0 + 2, 5, btn.x1 - btn.x0 - 3, 13, _pal.pen[i + 1]);
+        if (selected)
+        {
+            BitmapCanvas::FillCircleAlpha(buf, cx, cy, 7, _pal.accent, 255);
+            BitmapCanvas::FillCircleAlpha(buf, cx, cy, 5, _pal.barBg, 255);
+            BitmapCanvas::FillCircleAlpha(buf, cx, cy, 4, _pal.pen[i + 1], 255);
+        }
+        else
+        {
+            BitmapCanvas::FillCircleAlpha(buf, cx, cy, 6, _pal.border, 160);
+            BitmapCanvas::FillCircleAlpha(buf, cx, cy, 5, _pal.pen[i + 1], 255);
+        }
     }
 
-    auto drawBtn = [&] (int btnIdx, const char* label, bool active, bool danger)
+    auto drawBtn = [&] (int btnIdx, const char* label, bool active, bool danger, bool enabled)
     {
         const auto& b = TOOLBAR_BUTTONS[btnIdx];
         int w = b.x1 - b.x0 + 1;
         u16 bg = active ? _pal.accent : (danger ? _pal.pen[2] : _pal.cardBg);
-        u16 fg = (active || danger) ? _pal.paper : _pal.text;
-        BitmapCanvas::FillRect(buf, b.x0, 3, w, 17, _pal.border);
-        BitmapCanvas::FillRect(buf, b.x0 + 1, 4, w - 2, 15, bg);
-        int textLen = static_cast<int>(strlen(label));
-        int tx = b.x0 + std::max(2, (w - textLen * 6) / 2);
-        BitmapCanvas::DrawText(buf, tx, 8, label, 5, fg);
+        u16 border = active ? _pal.text : _pal.glass;
+        u8 bAlpha = active ? 110 : 38;
+        u16 fg = (active || danger) ? _pal.onAccent : (enabled ? _pal.text : BitmapCanvas::BlendRgb15(_pal.muted, _pal.text, 90));
+        BitmapCanvas::DrawRoundedCard(buf, b.x0, 3, w, 17, 6, bg, enabled ? 235 : 185, border, bAlpha);
+        BitmapCanvas::DrawTextCenteredInBox(buf, kFontCaption, b.x0, 3, w, 17, label, fg);
     };
 
     char sizeStr[4];
     mini_snprintf(sizeStr, sizeof(sizeStr), "S%u", _brushRadius);
-    drawBtn(4, "ERS", _eraser, false);
-    drawBtn(5, sizeStr, false, false);
-    drawBtn(6, _clearArmed ? "Y?" : "CLR", false, _clearArmed);
-    drawBtn(7, "<", false, false);
-    drawBtn(8, ">", false, false);
-    drawBtn(9, "OK", false, false);
+    drawBtn(4, "ERS", _eraser, false, true);
+    drawBtn(5, sizeStr, false, false, true);
+    drawBtn(6, "UND", false, false, _hasUndo);
+    drawBtn(7, _clearArmed ? "Y?" : "CLR", false, _clearArmed, true);
+    drawBtn(8, "<", false, false, true);
+    drawBtn(9, ">", false, false, true);
+    drawBtn(10, "Save", true, false, true);
 
-    // Blit 4bpp canvas onto bottom screen y = 24..191 with subtle ruled paper lines
+    // Blit 4bpp canvas onto bottom screen y = 24..191 with subtle 8x8 dot-grid paper
     const u8* src = _canvas.get();
     for (int y = 0; y < CANVAS_H; ++y)
     {
-        u16 bg = ((y & 15) == 15) ? _pal.ruleLine : _pal.paper;
+        bool dotRow = ((y & 7) == 4);
         u16* dstRow = buf + (TOOLBAR_H + y) * CANVAS_W;
         const u8* srcRow = src + y * CANVAS_STRIDE;
         for (int xb = 0; xb < CANVAS_STRIDE; ++xb)
@@ -401,8 +428,9 @@ void GameNotesProcess::RenderBottomScreen()
             u8 packed = srcRow[xb];
             u8 p0 = (packed >> 4) & 0x0Fu;
             u8 p1 = packed & 0x0Fu;
-            dstRow[xb * 2] = (p0 >= 1 && p0 <= 4) ? _pal.pen[p0] : bg;
-            dstRow[xb * 2 + 1] = (p1 >= 1 && p1 <= 4) ? _pal.pen[p1] : bg;
+            u16 bg0 = (dotRow && ((xb & 3) == 2)) ? _pal.ruleLine : _pal.paper;
+            dstRow[xb * 2] = (p0 >= 1 && p0 <= 4) ? _pal.pen[p0] : bg0;
+            dstRow[xb * 2 + 1] = (p1 >= 1 && p1 <= 4) ? _pal.pen[p1] : _pal.paper;
         }
     }
 
@@ -440,6 +468,18 @@ bool GameNotesProcess::HandleToolbarTap(int x, int y)
                 gUiSoundService.Play(UiSound::ScrollTick);
                 return true;
             case 6:
+                if (_hasUndo)
+                {
+                    memcpy(_canvas.get(), _undoCanvas.get(), CANVAS_BYTES);
+                    _hasUndo = false;
+                    _dirty = true;
+                    _pageUsed[_currentPage] = HasNonEmptyPixels();
+                    _clearArmed = false;
+                    gUiSoundService.Play(UiSound::Cancel);
+                    return true;
+                }
+                return false;
+            case 7:
                 if (!_clearArmed)
                 {
                     _clearArmed = true;
@@ -456,13 +496,13 @@ bool GameNotesProcess::HandleToolbarTap(int x, int y)
                     gUiSoundService.Play(UiSound::Cancel);
                 }
                 return true;
-            case 7:
+            case 8:
                 SwitchPage(_currentPage - 1);
                 return true;
-            case 8:
+            case 9:
                 SwitchPage(_currentPage + 1);
                 return true;
-            case 9:
+            case 10:
                 SavePageIfDirty();
                 gUiSoundService.Play(UiSound::Confirm);
                 Exit();

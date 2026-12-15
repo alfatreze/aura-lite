@@ -18,7 +18,7 @@
 namespace
 {
     constexpr u32 MAX_DECODED_DIM = 512;
-    constexpr int BAR_H = 16;
+    constexpr int BAR_H = 22;
 
     inline u16 readLe16(const u8* p)
     {
@@ -55,20 +55,31 @@ ImageViewerProcess::ImageViewerProcess(IAppSettingsService& appSettingsService)
     Rgb<8, 8, 8> primary;
     bool darkMode = true;
     SakuraColorPalette::ResolveForStandalone(_appSettingsService.GetAppSettings(), primary, darkMode);
-    _pal.accent = BitmapCanvas::ToDs16(primary);
+    Rgb<8, 8, 8> inkAccent = SakuraColorPalette::ContrastAccentInk(primary, darkMode);
+    _pal.darkMode = darkMode;
+    _pal.accR = primary.r;
+    _pal.accG = primary.g;
+    _pal.accB = primary.b;
+    _pal.accent = BitmapCanvas::ToDs16(inkAccent);
     if (darkMode)
     {
-        _pal.bg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(18, 14, 22));
-        _pal.bar = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(34, 24, 40));
-        _pal.text = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(248, 232, 240));
-        _pal.muted = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(168, 138, 160));
+        _pal.bg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(18, 13, 28));
+        _pal.bar = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(28, 20, 42));
+        _pal.glass = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(255, 255, 255));
+        _pal.border = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(84, 64, 110));
+        _pal.text = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(249, 243, 252));
+        _pal.onAccent = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(20, 12, 28));
+        _pal.muted = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(176, 158, 194));
     }
     else
     {
-        _pal.bg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(252, 244, 248));
-        _pal.bar = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(236, 220, 228));
-        _pal.text = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(42, 28, 36));
-        _pal.muted = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(130, 102, 118));
+        _pal.bg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(252, 246, 251));
+        _pal.bar = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(244, 232, 240));
+        _pal.glass = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(92, 68, 116));
+        _pal.border = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(198, 174, 206));
+        _pal.text = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(32, 22, 40));
+        _pal.onAccent = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(255, 252, 255));
+        _pal.muted = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(110, 92, 124));
     }
 }
 
@@ -282,7 +293,7 @@ void ImageViewerProcess::ClampPan()
     }
 
     int viewW = 256;
-    int viewH = 192 - BAR_H;
+    int viewH = _hudVisible ? (192 - BAR_H) : 192;
     int dispW = (_zoomMode == 2) ? static_cast<int>(_imgW) * 2 : static_cast<int>(_imgW);
     int dispH = (_zoomMode == 2) ? static_cast<int>(_imgH) * 2 : static_cast<int>(_imgH);
 
@@ -356,59 +367,92 @@ void ImageViewerProcess::DrawScaledViewport(
 
 void ImageViewerProcess::RenderTopScreen()
 {
-    BitmapCanvas::Clear(_topBackBuf.get(), _pal.bg);
-    DrawScaledViewport(_topBackBuf.get(), BAR_H, 192 - BAR_H, 0, 0, 0, true);
-
-    BitmapCanvas::FillRect(_topBackBuf.get(), 0, 0, 256, BAR_H, _pal.bar);
-    BitmapCanvas::FillRect(_topBackBuf.get(), 0, BAR_H - 1, 256, 1, _pal.accent);
-
-    const char* path = (_siblingIndex >= 0 && _siblingIndex < static_cast<int>(_siblingBmps.size()))
-        ? _siblingBmps[_siblingIndex].GetString()
-        : ViewerRequest::GetTargetPath();
-    const char* slash = strrchr(path, '/');
-    const char* name = (slash && slash[1] != 0) ? slash + 1 : path;
-    BitmapCanvas::DrawText(_topBackBuf.get(), 6, 4, name, 22, _pal.text);
-
-    char metaBuf[24];
-    const char* zStr = _zoomMode == 0 ? "Fit" : (_zoomMode == 1 ? "1x" : "2x");
-    if (_loadOk)
-        mini_snprintf(metaBuf, sizeof(metaBuf), "%ux%u %s", _origW, _origH, zStr);
+    u16* buf = _topBackBuf.get();
+    if (_pal.darkMode)
+        BitmapCanvas::RenderAuraBackdrop(buf, 20, 14, 34, 30, 20, 48, 128, 96, 110, _pal.accR, _pal.accG, _pal.accB, 38, 44, 18);
     else
-        StringUtil::Copy(metaBuf, "Unsupported BMP", sizeof(metaBuf));
+        BitmapCanvas::RenderAuraBackdrop(buf, 253, 247, 253, 242, 232, 246, 128, 96, 110, _pal.accR, _pal.accG, _pal.accB, 34, 44, 16);
 
-    int mx = 250 - static_cast<int>(strlen(metaBuf)) * 6;
-    BitmapCanvas::DrawText(_topBackBuf.get(), mx, 4, metaBuf, -1, _pal.accent);
+    int barH = _hudVisible ? BAR_H : 0;
+    DrawScaledViewport(buf, barH, 192 - barH, 0, 0, 0, true);
+
+    if (_hudVisible)
+    {
+        BitmapCanvas::FillRect(buf, 0, 0, 256, BAR_H - 1, _pal.bar);
+        BitmapCanvas::DrawHorizontalDivider(buf, 0, BAR_H - 1, 256, _pal.accent, 150);
+
+        const char* path = (_siblingIndex >= 0 && _siblingIndex < static_cast<int>(_siblingBmps.size()))
+            ? _siblingBmps[_siblingIndex].GetString()
+            : ViewerRequest::GetTargetPath();
+        const char* slash = strrchr(path, '/');
+        const char* name = (slash && slash[1] != 0) ? slash + 1 : path;
+        BitmapCanvas::DrawTextAA(buf, kFontBody, 8, 3, name, _pal.text, 138);
+
+        char metaBuf[28];
+        const char* zStr = _zoomMode == 0 ? "Fit" : (_zoomMode == 1 ? "1x" : "2x");
+        if (_loadOk)
+            mini_snprintf(metaBuf, sizeof(metaBuf), "%ux%u  \x01  %s", _origW, _origH, zStr);
+        else
+            StringUtil::Copy(metaBuf, "Unsupported BMP", sizeof(metaBuf));
+
+        BitmapCanvas::DrawTextRightAA(buf, kFontCaption, 248, 4, metaBuf, _pal.accent);
+    }
 
     if (!_loadOk)
     {
-        BitmapCanvas::DrawText(_topBackBuf.get(), 18, 92, "Need uncompressed 4/8/16/24/32bpp BMP", -1, _pal.text);
+        BitmapCanvas::DrawRoundedCard(buf, 16, 76, 224, 42, 10, _pal.bar, 235, _pal.accent, 110);
+        BitmapCanvas::DrawTextCenteredAA(buf, kFontBody, 128, 86, "Unsupported BMP Format", _pal.text);
+        BitmapCanvas::DrawTextCenteredAA(buf, kFontCaption, 128, 101, "Supports uncompressed 4/8/16/24/32bpp", _pal.muted);
     }
 
-    DC_FlushRange(_topBackBuf.get(), 256 * 192 * 2);
+    DC_FlushRange(buf, 256 * 192 * 2);
 }
 
 void ImageViewerProcess::RenderBottomScreen()
 {
-    BitmapCanvas::Clear(_bottomBackBuf.get(), _pal.bg);
-    DrawScaledViewport(_bottomBackBuf.get(), 0, 192 - BAR_H, _zoomMode, _panX, _panY, true);
+    u16* buf = _bottomBackBuf.get();
+    if (_pal.darkMode)
+        BitmapCanvas::RenderAuraBackdrop(buf, 20, 14, 34, 30, 20, 48, 128, 96, 110, _pal.accR, _pal.accG, _pal.accB, 28, 0, 0);
+    else
+        BitmapCanvas::RenderAuraBackdrop(buf, 253, 247, 253, 242, 232, 246, 128, 96, 110, _pal.accR, _pal.accG, _pal.accB, 24, 0, 0);
 
-    BitmapCanvas::FillRect(_bottomBackBuf.get(), 0, 192 - BAR_H, 256, BAR_H, _pal.bar);
-    BitmapCanvas::FillRect(_bottomBackBuf.get(), 0, 192 - BAR_H, 256, 1, _pal.muted);
-    BitmapCanvas::DrawText(_bottomBackBuf.get(), 6, 192 - BAR_H + 4,
-        "Drag/Pad:Pan", 12, _pal.muted);
+    int barH = _hudVisible ? BAR_H : 0;
+    DrawScaledViewport(buf, 0, 192 - barH, _zoomMode, _panX, _panY, true);
 
-    // Interactive bottom HUD touch buttons (< | > | ZOOM | BACK)
-    BitmapCanvas::FillRect(_bottomBackBuf.get(), 114, 192 - BAR_H + 2, 18, BAR_H - 3, _pal.accent);
-    BitmapCanvas::DrawText(_bottomBackBuf.get(), 120, 192 - BAR_H + 4, "<", 1, _pal.bar);
-    BitmapCanvas::FillRect(_bottomBackBuf.get(), 136, 192 - BAR_H + 2, 18, BAR_H - 3, _pal.accent);
-    BitmapCanvas::DrawText(_bottomBackBuf.get(), 142, 192 - BAR_H + 4, ">", 1, _pal.bar);
-    BitmapCanvas::FillRect(_bottomBackBuf.get(), 158, 192 - BAR_H + 2, 46, BAR_H - 3, _pal.accent);
-    const char* zBtn = _zoomMode == 0 ? "ZOOM:FT" : (_zoomMode == 1 ? "ZOOM:1X" : "ZOOM:2X");
-    BitmapCanvas::DrawText(_bottomBackBuf.get(), 160, 192 - BAR_H + 4, zBtn, 7, _pal.bar);
-    BitmapCanvas::FillRect(_bottomBackBuf.get(), 208, 192 - BAR_H + 2, 42, BAR_H - 3, _pal.accent);
-    BitmapCanvas::DrawText(_bottomBackBuf.get(), 217, 192 - BAR_H + 4, "BACK", 4, _pal.bar);
+    if (_hudVisible)
+    {
+        int footerY = 192 - BAR_H;
+        BitmapCanvas::FillRect(buf, 0, footerY, 256, BAR_H, _pal.bar);
+        BitmapCanvas::DrawHorizontalDivider(buf, 0, footerY, 256, _pal.border, 150);
 
-    DC_FlushRange(_bottomBackBuf.get(), 256 * 192 * 2);
+        char countBuf[24];
+        if (_siblingBmps.size() > 1 && _siblingIndex >= 0)
+            mini_snprintf(countBuf, sizeof(countBuf), "%d/%d  \x01  Tap:Hide", _siblingIndex + 1, static_cast<int>(_siblingBmps.size()));
+        else
+            StringUtil::Copy(countBuf, "Tap: Hide HUD", sizeof(countBuf));
+        BitmapCanvas::DrawTextAA(buf, kFontCaption, 8, footerY + 4, countBuf, _pal.muted, 92);
+
+        // Interactive rounded Aura pills (< | > | Zoom | Back)
+        bool hasSibs = (_siblingBmps.size() > 1);
+        BitmapCanvas::DrawRoundedCard(buf, 102, footerY + 2, 18, BAR_H - 4, 6,
+            _pal.bar, hasSibs ? 255 : 140, _pal.glass, hasSibs ? 50 : 20);
+        BitmapCanvas::DrawTextCenteredInBox(buf, kFontCaption, 102, footerY + 2, 18, BAR_H - 4, "<", hasSibs ? _pal.text : _pal.muted);
+
+        BitmapCanvas::DrawRoundedCard(buf, 122, footerY + 2, 18, BAR_H - 4, 6,
+            _pal.bar, hasSibs ? 255 : 140, _pal.glass, hasSibs ? 50 : 20);
+        BitmapCanvas::DrawTextCenteredInBox(buf, kFontCaption, 122, footerY + 2, 18, BAR_H - 4, ">", hasSibs ? _pal.text : _pal.muted);
+
+        const char* zBtn = _zoomMode == 0 ? "Zoom:FT" : (_zoomMode == 1 ? "Zoom:1X" : "Zoom:2X");
+        BitmapCanvas::DrawRoundedCard(buf, 144, footerY + 2, 54, BAR_H - 4, 6,
+            _pal.bar, 255, _pal.accent, 160);
+        BitmapCanvas::DrawTextCenteredInBox(buf, kFontCaption, 144, footerY + 2, 54, BAR_H - 4, zBtn, _pal.accent);
+
+        BitmapCanvas::DrawRoundedCard(buf, 202, footerY + 2, 46, BAR_H - 4, 6,
+            _pal.accent, 255, _pal.accent, 0);
+        BitmapCanvas::DrawTextCenteredInBox(buf, kFontCaption, 202, footerY + 2, 46, BAR_H - 4, "Back", _pal.onAccent);
+    }
+
+    DC_FlushRange(buf, 256 * 192 * 2);
 }
 
 void ImageViewerProcess::Run()
@@ -456,6 +500,12 @@ void ImageViewerProcess::Run()
             gUiSoundService.Play(UiSound::ScrollTick);
             _dirty = true;
         }
+        if (_inputRepeater.Triggered(InputKey::Select))
+        {
+            _hudVisible = !_hudVisible;
+            gUiSoundService.Play(UiSound::ScrollTick);
+            _dirty = true;
+        }
 
         if (_siblingBmps.size() > 1 &&
             (_inputRepeater.Triggered(InputKey::L) || _inputRepeater.Triggered(InputKey::R)))
@@ -489,27 +539,36 @@ void ImageViewerProcess::Run()
         }
         else if (_inputRepeater.Released(InputKey::Touch))
         {
-            if (_penDown && !_dragged && _penDownY >= 192 - BAR_H)
+            if (_penDown && !_dragged)
             {
-                if (_penDownX >= 208)
+                if (_hudVisible && _penDownY >= 192 - BAR_H)
                 {
-                    gUiSoundService.Play(UiSound::Cancel);
-                    Exit();
-                    break;
+                    if (_penDownX >= 200)
+                    {
+                        gUiSoundService.Play(UiSound::Cancel);
+                        Exit();
+                        break;
+                    }
+                    else if (_penDownX >= 144)
+                    {
+                        _zoomMode = static_cast<u8>((_zoomMode + 1) % 3);
+                        gUiSoundService.Play(UiSound::ScrollTick);
+                        _dirty = true;
+                    }
+                    else if (_siblingBmps.size() > 1 && _penDownX >= 102 && _penDownX < 142)
+                    {
+                        int dir = (_penDownX < 121) ? -1 : 1;
+                        int n = static_cast<int>(_siblingBmps.size());
+                        _siblingIndex = (_siblingIndex < 0) ? 0 : ((_siblingIndex + dir + n) % n);
+                        LoadBmp(_siblingBmps[_siblingIndex].GetString());
+                        gUiSoundService.Play(UiSound::Confirm);
+                        _dirty = true;
+                    }
                 }
-                else if (_penDownX >= 158)
+                else
                 {
-                    _zoomMode = static_cast<u8>((_zoomMode + 1) % 3);
+                    _hudVisible = !_hudVisible;
                     gUiSoundService.Play(UiSound::ScrollTick);
-                    _dirty = true;
-                }
-                else if (_siblingBmps.size() > 1 && _penDownX >= 114 && _penDownX < 156)
-                {
-                    int dir = (_penDownX < 135) ? -1 : 1;
-                    int n = static_cast<int>(_siblingBmps.size());
-                    _siblingIndex = (_siblingIndex < 0) ? 0 : ((_siblingIndex + dir + n) % n);
-                    LoadBmp(_siblingBmps[_siblingIndex].GetString());
-                    gUiSoundService.Play(UiSound::Confirm);
                     _dirty = true;
                 }
             }
@@ -522,7 +581,8 @@ void ImageViewerProcess::Run()
             int dy = touchPoint.y - _lastTouchY;
             if (std::abs(touchPoint.x - _penDownX) > 6 || std::abs(touchPoint.y - _penDownY) > 6)
                 _dragged = true;
-            if (_zoomMode > 0 && _penDownY < 192 - BAR_H && (dx != 0 || dy != 0))
+            int activeBarH = _hudVisible ? BAR_H : 0;
+            if (_zoomMode > 0 && _penDownY < 192 - activeBarH && (dx != 0 || dy != 0))
             {
                 _panX -= dx;
                 _panY -= dy;

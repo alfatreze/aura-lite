@@ -16,53 +16,65 @@
 namespace
 {
     constexpr u32 MAX_TEXT_BYTES = 384 * 1024;
-    constexpr int MAX_COLS = 40;
-    constexpr int LINE_HEIGHT = 9;
-    constexpr int MARGIN_X = 8;
-    constexpr int TOP_HEADER_H = 16;
-    constexpr int TOP_BODY_H = 176;     // 192 - 16
-    constexpr int BOT_FOOTER_H = 14;
-    constexpr int BOT_BODY_H = 178;     // 192 - 14
-    constexpr int TOTAL_DUAL_BODY_H = TOP_BODY_H + BOT_BODY_H;
+    constexpr int MAX_TEXT_W = 230;
+    constexpr int LINE_HEIGHT = 13;
+    constexpr int MARGIN_X = 12;
+    constexpr int TOP_HEADER_H = 22;
+    constexpr int TOP_BODY_H = 156;     // Exact 12 * 13 lines (y = 22..178), leaving 14px bottom hinge margin
+    constexpr int BOT_BODY_Y = 8;       // 8px top hinge margin on bottom screen
+    constexpr int BOT_BODY_H = 156;     // Exact 12 * 13 lines (y = 8..164)
+    constexpr int BOT_FOOTER_H = 22;    // y = 170..191
+    constexpr int TOTAL_DUAL_BODY_H = TOP_BODY_H + BOT_BODY_H; // 312px = 24 exact lines
 
     struct ReaderPalette
     {
-        u16 bg;
+        u8 r0, g0, b0;
+        u8 r1, g1, b1;
+        u8 accR, accG, accB;
+        u8 auraAlpha;
         u16 fg;
         u16 barBg;
         u16 barFg;
+        u16 border;
         u16 accent;
+        u16 onAccent;
         u16 muted;
     };
 
     constexpr ReaderPalette READER_THEMES[3] =
     {
-        // 0: Sakura Twilight
+        // 0: Twilight
         {
-            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(22, 16, 26)),
-            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(244, 228, 236)),
-            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(38, 26, 44)),
-            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(255, 235, 244)),
+            20, 14, 34, 30, 20, 48, 255, 141, 184, 36,
+            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(246, 239, 249)),
+            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(32, 23, 48)),
+            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(252, 244, 252)),
+            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(86, 66, 112)),
             BitmapCanvas::ToDs16(Rgb<8, 8, 8>(255, 141, 184)),
-            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(168, 138, 160))
+            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(22, 12, 30)),
+            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(170, 150, 190))
         },
-        // 1: Warm Sepia
+        // 1: Warm Paper
         {
-            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(244, 234, 214)),
-            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(58, 42, 28)),
-            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(226, 210, 184)),
-            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(48, 34, 20)),
-            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(180, 95, 75)),
-            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(135, 112, 88))
+            247, 238, 222, 238, 226, 204, 198, 120, 82, 28,
+            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(48, 34, 22)),
+            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(232, 218, 194)),
+            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(42, 28, 18)),
+            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(188, 168, 138)),
+            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(184, 86, 56)),
+            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(255, 250, 245)),
+            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(132, 110, 88))
         },
-        // 2: Daylight Blossom
+        // 2: Daylight
         {
-            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(252, 246, 249)),
-            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(36, 26, 32)),
-            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(242, 224, 234)),
-            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(44, 24, 34)),
-            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(220, 92, 142)),
-            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(140, 112, 126))
+            253, 247, 252, 244, 233, 246, 228, 108, 158, 32,
+            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(32, 22, 38)),
+            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(244, 230, 240)),
+            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(36, 22, 34)),
+            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(202, 174, 204)),
+            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(196, 52, 110)),
+            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(255, 252, 255)),
+            BitmapCanvas::ToDs16(Rgb<8, 8, 8>(120, 98, 122))
         }
     };
 }
@@ -163,18 +175,28 @@ void TextViewerProcess::BuildWrappedLines()
         u32 lineStart = i;
         u32 lastSpace = 0;
         bool hasSpace = false;
-        u32 cols = 0;
+        int lineW = 0;
         while (i < _textLength && data[i] != '\n' && data[i] != '\r')
         {
-            u32 step = (data[i] == '\t') ? 2 : 1;
-            if (cols + step > MAX_COLS)
+            unsigned char uc = static_cast<unsigned char>(data[i]);
+            int adv = 0;
+            if (uc == '\t')
+            {
+                adv = kFontCaption.glyphs[0].advance * 2;
+            }
+            else
+            {
+                int idx = (uc < 32 || uc > 126) ? ('?' - 32) : (uc - 32);
+                adv = kFontCaption.glyphs[idx].advance;
+            }
+            if (lineW > 0 && lineW + adv > MAX_TEXT_W)
                 break;
             if (data[i] == ' ')
             {
                 lastSpace = i;
                 hasSpace = true;
             }
-            cols += step;
+            lineW += adv;
             i++;
         }
 
@@ -217,23 +239,12 @@ void TextViewerProcess::DrawScreenLines(u16* buf, int bodyTopY, int bodyH, int f
     for (int idx = startLine; idx <= endLine; ++idx)
     {
         int drawY = bodyTopY + (idx * LINE_HEIGHT - firstPixelY);
-        if (drawY <= bodyTopY - 7 || drawY >= bodyTopY + bodyH)
+        // Hinge-safe guard: never clip half a line across top bar, DS hinge, or bottom HUD
+        if (drawY < bodyTopY - 1 || drawY + LINE_HEIGHT > bodyTopY + bodyH + 1)
             continue;
         const auto& span = _lines[idx];
-        int x = MARGIN_X;
-        for (u16 k = 0; k < span.length && x <= MARGIN_X + (MAX_COLS - 1) * 6; ++k)
-        {
-            char ch = text[span.offset + k];
-            if (ch == '\t')
-            {
-                x += 12;
-                continue;
-            }
-            if (static_cast<unsigned char>(ch) < 32 || static_cast<unsigned char>(ch) > 126)
-                ch = '?';
-            BitmapCanvas::DrawChar(buf, x, drawY, ch, fgColor);
-            x += 6;
-        }
+        if (span.length > 0)
+            BitmapCanvas::DrawTextSpanAA(buf, kFontCaption, MARGIN_X, drawY, text + span.offset, span.length, fgColor);
     }
 }
 
@@ -242,48 +253,58 @@ void TextViewerProcess::RenderFrame()
     const auto& pal = READER_THEMES[_readerTheme % 3];
     int scrollY = std::clamp(_scroller.GetValue(), 0, GetMaxScrollPx());
 
-    BitmapCanvas::Clear(_topBackBuf.get(), pal.bg);
-    BitmapCanvas::Clear(_bottomBackBuf.get(), pal.bg);
+    BitmapCanvas::RenderAuraBackdrop(_topBackBuf.get(),
+        pal.r0, pal.g0, pal.b0, pal.r1, pal.g1, pal.b1,
+        128, 96, 110, pal.accR, pal.accG, pal.accB, pal.auraAlpha, 44, 18);
+    BitmapCanvas::RenderAuraBackdrop(_bottomBackBuf.get(),
+        pal.r0, pal.g0, pal.b0, pal.r1, pal.g1, pal.b1,
+        128, 96, 110, pal.accR, pal.accG, pal.accB, pal.auraAlpha / 2, 0, 0);
 
-    // Body lines split continuously across Top and Bottom screens
-    DrawScreenLines(_topBackBuf.get(), TOP_HEADER_H, TOP_BODY_H, scrollY, pal.bg, pal.fg);
-    DrawScreenLines(_bottomBackBuf.get(), 0, BOT_BODY_H, scrollY + TOP_BODY_H, pal.bg, pal.fg);
+    // Body lines split cleanly across Top and Bottom screens with hinge clearance
+    DrawScreenLines(_topBackBuf.get(), TOP_HEADER_H, TOP_BODY_H, scrollY, pal.barBg, pal.fg);
+    DrawScreenLines(_bottomBackBuf.get(), BOT_BODY_Y, BOT_BODY_H, scrollY + TOP_BODY_H, pal.barBg, pal.fg);
 
-    // Top header bar
-    BitmapCanvas::FillRect(_topBackBuf.get(), 0, 0, 256, TOP_HEADER_H, pal.barBg);
-    BitmapCanvas::FillRect(_topBackBuf.get(), 0, TOP_HEADER_H - 1, 256, 1, pal.accent);
+    // Top Aura glass header bar
+    BitmapCanvas::FillRect(_topBackBuf.get(), 0, 0, 256, TOP_HEADER_H - 1, pal.barBg);
+    BitmapCanvas::DrawHorizontalDivider(_topBackBuf.get(), 0, TOP_HEADER_H - 1, 256, pal.accent, 140);
 
     const char* path = ViewerRequest::GetTargetPath();
     const char* slash = strrchr(path, '/');
     const char* fileName = (slash && slash[1] != 0) ? slash + 1 : path;
-    BitmapCanvas::DrawText(_topBackBuf.get(), 6, 4, fileName, 24, pal.barFg);
+    BitmapCanvas::DrawTextAA(_topBackBuf.get(), kFontBody, 8, 3, fileName, pal.barFg, 152);
 
     int maxScroll = GetMaxScrollPx();
     int pct = maxScroll > 0 ? (scrollY * 100) / maxScroll : 100;
     int topLine = std::min<int>(_lines.size(), (scrollY / LINE_HEIGHT) + 1);
     char infoBuf[24];
-    mini_snprintf(infoBuf, sizeof(infoBuf), "L%d/%u %d%%", topLine, static_cast<u32>(_lines.size()), pct);
-    int infoX = 250 - static_cast<int>(strlen(infoBuf)) * 6;
-    BitmapCanvas::DrawText(_topBackBuf.get(), infoX, 4, infoBuf, -1, pal.accent);
+    mini_snprintf(infoBuf, sizeof(infoBuf), "L%d/%u  \x01  %d%%", topLine, static_cast<u32>(_lines.size()), pct);
+    BitmapCanvas::DrawTextRightAA(_topBackBuf.get(), kFontCaption, 248, 4, infoBuf, pal.accent);
 
-    // Bottom footer hint + interactive touch pills (THEME, BACK)
-    BitmapCanvas::FillRect(_bottomBackBuf.get(), 0, 192 - BOT_FOOTER_H, 256, BOT_FOOTER_H, pal.barBg);
-    BitmapCanvas::FillRect(_bottomBackBuf.get(), 0, 192 - BOT_FOOTER_H, 256, 1, pal.muted);
-    BitmapCanvas::DrawText(_bottomBackBuf.get(), 6, 192 - BOT_FOOTER_H + 4,
-        "Drag/Pad:Scroll  L/R:Page", 26, pal.muted);
-    BitmapCanvas::FillRect(_bottomBackBuf.get(), 170, 192 - BOT_FOOTER_H + 2, 38, BOT_FOOTER_H - 3, pal.accent);
-    BitmapCanvas::DrawText(_bottomBackBuf.get(), 174, 192 - BOT_FOOTER_H + 4, "THEME", 5, pal.barBg);
-    BitmapCanvas::FillRect(_bottomBackBuf.get(), 212, 192 - BOT_FOOTER_H + 2, 38, BOT_FOOTER_H - 3, pal.accent);
-    BitmapCanvas::DrawText(_bottomBackBuf.get(), 219, 192 - BOT_FOOTER_H + 4, "BACK", 4, pal.barBg);
+    // Bottom footer glass bar + rounded interactive touch pills (Theme, Back)
+    int footerY = 192 - BOT_FOOTER_H;
+    BitmapCanvas::FillRect(_bottomBackBuf.get(), 0, footerY, 256, BOT_FOOTER_H, pal.barBg);
+    BitmapCanvas::DrawHorizontalDivider(_bottomBackBuf.get(), 0, footerY, 256, pal.border, 140);
+    BitmapCanvas::DrawTextAA(_bottomBackBuf.get(), kFontCaption, 8, footerY + 4,
+        "Drag: Scroll  \x01  L/R: Page", pal.muted, 136);
 
-    // Slim right-edge scroll indicator on bottom screen
+    BitmapCanvas::DrawRoundedCard(_bottomBackBuf.get(), 150, footerY + 2, 48, BOT_FOOTER_H - 4, 6,
+        pal.barBg, 255, pal.accent, 160);
+    BitmapCanvas::DrawTextCenteredInBox(_bottomBackBuf.get(), kFontCaption, 150, footerY + 2, 48, BOT_FOOTER_H - 4,
+        "Theme", pal.accent);
+
+    BitmapCanvas::DrawRoundedCard(_bottomBackBuf.get(), 202, footerY + 2, 46, BOT_FOOTER_H - 4, 6,
+        pal.accent, 255, pal.accent, 0);
+    BitmapCanvas::DrawTextCenteredInBox(_bottomBackBuf.get(), kFontCaption, 202, footerY + 2, 46, BOT_FOOTER_H - 4,
+        "Back", pal.onAccent);
+
+    // Slim right-edge Aura scroll indicator on bottom screen
     if (maxScroll > 0)
     {
-        int trackH = BOT_BODY_H - 8;
-        int thumbH = std::clamp((trackH * TOTAL_DUAL_BODY_H) / (TOTAL_DUAL_BODY_H + maxScroll), 12, trackH);
-        int thumbY = 4 + ((trackH - thumbH) * scrollY) / maxScroll;
-        BitmapCanvas::FillRect(_bottomBackBuf.get(), 252, 4, 2, trackH, pal.barBg);
-        BitmapCanvas::FillRect(_bottomBackBuf.get(), 251, thumbY, 4, thumbH, pal.accent);
+        int trackH = BOT_BODY_H - 6;
+        int thumbH = std::clamp((trackH * TOTAL_DUAL_BODY_H) / (TOTAL_DUAL_BODY_H + maxScroll), 14, trackH);
+        int thumbY = BOT_BODY_Y + 3 + ((trackH - thumbH) * scrollY) / maxScroll;
+        BitmapCanvas::FillRoundedRect(_bottomBackBuf.get(), 250, BOT_BODY_Y + 3, 3, trackH, 1, pal.barBg, 180);
+        BitmapCanvas::FillRoundedRect(_bottomBackBuf.get(), 250, thumbY, 3, thumbH, 1, pal.accent, 255);
     }
 
     DC_FlushRange(_topBackBuf.get(), 256 * 192 * 2);
@@ -341,13 +362,13 @@ void TextViewerProcess::Run()
         }
         else if (_inputRepeater.Triggered(InputKey::R) || _inputRepeater.Triggered(InputKey::DpadRight))
         {
-            _scroller.AnimateTo(std::clamp(_scroller.GetTargetValue() + TOTAL_DUAL_BODY_H - LINE_HEIGHT * 2, 0, maxScroll),
+            _scroller.AnimateTo(std::clamp(_scroller.GetTargetValue() + TOTAL_DUAL_BODY_H, 0, maxScroll),
                 14, &md::sys::motion::easing::standard);
             gUiSoundService.Play(UiSound::ScrollTick);
         }
         else if (_inputRepeater.Triggered(InputKey::L) || _inputRepeater.Triggered(InputKey::DpadLeft))
         {
-            _scroller.AnimateTo(std::clamp(_scroller.GetTargetValue() - (TOTAL_DUAL_BODY_H - LINE_HEIGHT * 2), 0, maxScroll),
+            _scroller.AnimateTo(std::clamp(_scroller.GetTargetValue() - TOTAL_DUAL_BODY_H, 0, maxScroll),
                 14, &md::sys::motion::easing::standard);
             gUiSoundService.Play(UiSound::ScrollTick);
         }
@@ -368,13 +389,13 @@ void TextViewerProcess::Run()
             {
                 if (_penDownY >= 192 - BOT_FOOTER_H && !_dragged)
                 {
-                    if (_penDownX >= 210)
+                    if (_penDownX >= 200)
                     {
                         gUiSoundService.Play(UiSound::Cancel);
                         Exit();
                         break;
                     }
-                    else if (_penDownX >= 168 && _penDownX < 210)
+                    else if (_penDownX >= 148 && _penDownX < 200)
                     {
                         _readerTheme = static_cast<u8>((_readerTheme + 1) % 3);
                         gUiSoundService.Play(UiSound::ScrollTick);

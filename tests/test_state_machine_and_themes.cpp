@@ -36,6 +36,14 @@ TEST_CASE(StateMachineAndThemes, ValidTransitionsAndTriggerLifecycle)
     sm.Fire(RomBrowserStateTrigger::HideDisplaySettings);
     sm.Update();
     EXPECT_EQ(static_cast<int>(sm.GetCurrentState()), static_cast<int>(RomBrowserState::Browser));
+
+    sm.Fire(RomBrowserStateTrigger::ShowToolsHub);
+    sm.Update();
+    EXPECT_EQ(static_cast<int>(sm.GetCurrentState()), static_cast<int>(RomBrowserState::ToolsHub));
+
+    sm.Fire(RomBrowserStateTrigger::HideToolsHub);
+    sm.Update();
+    EXPECT_EQ(static_cast<int>(sm.GetCurrentState()), static_cast<int>(RomBrowserState::Browser));
 }
 
 TEST_CASE(StateMachineAndThemes, MissingThemesFolderDoesNotCrash)
@@ -128,4 +136,27 @@ TEST_CASE(StateMachineAndThemes, SakuraColorPaletteStandaloneDarkLightDetection)
     settings.theme = "sakura";
     SakuraColorPalette::ResolveForStandalone(settings, primary, darkMode);
     EXPECT_FALSE(darkMode);
+
+    // All 10 curated theme folders
+    EXPECT_FALSE(SakuraColorPalette::IsLightThemeFolderName("sakura"));
+    EXPECT_TRUE(SakuraColorPalette::IsLightThemeFolderName("sakura-light"));
+    EXPECT_FALSE(SakuraColorPalette::IsLightThemeFolderName("midnight-ocean"));
+    EXPECT_TRUE(SakuraColorPalette::IsLightThemeFolderName("matcha-cream"));
+    EXPECT_FALSE(SakuraColorPalette::IsLightThemeFolderName("cyber-berry"));
+    EXPECT_TRUE(SakuraColorPalette::IsLightThemeFolderName("sunset-peach"));
+    EXPECT_TRUE(SakuraColorPalette::IsLightThemeFolderName("lavender-mist"));
+    EXPECT_FALSE(SakuraColorPalette::IsLightThemeFolderName("forest-moss"));
+    EXPECT_TRUE(SakuraColorPalette::IsLightThemeFolderName("porcelain-mono"));
+    EXPECT_FALSE(SakuraColorPalette::IsLightThemeFolderName("oled-pitch"));
+
+    // ContrastAccentInk: unchanged in dark mode, darkened in light mode for legibility
+    Rgb<8, 8, 8> brightPink(255, 141, 184);
+    auto darkInk = SakuraColorPalette::ContrastAccentInk(brightPink, true);
+    auto lightInk = SakuraColorPalette::ContrastAccentInk(brightPink, false);
+    EXPECT_EQ(darkInk.r, 255);
+    EXPECT_EQ(darkInk.g, 141);
+    EXPECT_EQ(darkInk.b, 184);
+    EXPECT_TRUE(lightInk.r < brightPink.r);
+    EXPECT_TRUE(lightInk.g < brightPink.g);
+    EXPECT_TRUE(lightInk.b < brightPink.b);
 }

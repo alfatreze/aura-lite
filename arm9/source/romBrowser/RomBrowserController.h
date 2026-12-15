@@ -28,6 +28,8 @@ public:
     void HideCheats() override;
     void ShowDisplaySettings() override;
     void HideDisplaySettings() override;
+    void ShowToolsHub() override;
+    void HideToolsHub() override;
     void ShowSearch() override;
     void HideSearch() override;
     void GotoSettingsScreen() override;
@@ -72,6 +74,12 @@ public:
     {
         bool pending = _themeUpdatePending;
         _themeUpdatePending = false;
+        return pending;
+    }
+    bool ConsumeUnwrapBurstPending()
+    {
+        bool pending = _unwrapBurstPending;
+        _unwrapBurstPending = false;
         return pending;
     }
 
@@ -123,6 +131,10 @@ private:
     QueueTask<void> _navigateTask;
     bool _saveSettingsPending = false;
     bool _themeUpdatePending = false;
+    bool _unwrapBurstPending = false;
+    bool _unwrapPendingCommit = false;
+    u8 _unwrapDelayFrames = 0;
+    FileInfo _unwrapTargetFile;
     bool _launchFailedPending = false;
     RomBrowserStateTrigger _pendingPostCloseTrigger = RomBrowserStateTrigger::None;
     std::unique_ptr<CoverRepository> _coverRepository;

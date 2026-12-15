@@ -35,17 +35,17 @@ void MaterialCoverView::Draw(GraphicsContext& graphicsContext)
         Gx::PolygonAttr(GX_LIGHTMASK_NONE, GX_POLYGON_MODE_MODULATE, GX_DISPLAY_MODE_FRONT,
             false, false, false, GX_DEPTH_FUNC_EQUAL, false, 31, polygonId);
 
-        Gx::Color(31, 31, 31);
+        Gx::Color(_tint, _tint, _tint);
         Gx::Begin(GX_PRIMITIVE_QUAD);
         Gx::TexCoord(0, -COVER_HEIGHT);
         REG_GX_VTX_16 = GX_VTX_PACK(_position.x << 6, _position.y << 3);
         REG_GX_VTX_16 = 0;
         Gx::TexCoord(0, 0);
-        REG_GX_VTX_XY = GX_VTX_PACK(_position.x << 6, (_position.y + COVER_HEIGHT) << 3);
+        REG_GX_VTX_XY = GX_VTX_PACK(_position.x << 6, (_position.y + _renderHeight) << 3);
         Gx::TexCoord(COVER_WIDTH, 0);
-        REG_GX_VTX_XY = GX_VTX_PACK((_position.x + COVER_WIDTH) << 6, (_position.y + COVER_HEIGHT) << 3);
+        REG_GX_VTX_XY = GX_VTX_PACK((_position.x + _renderWidth) << 6, (_position.y + _renderHeight) << 3);
         Gx::TexCoord(COVER_WIDTH, -COVER_HEIGHT);
-        REG_GX_VTX_XY = GX_VTX_PACK((_position.x + COVER_WIDTH) << 6, _position.y << 3);
+        REG_GX_VTX_XY = GX_VTX_PACK((_position.x + _renderWidth) << 6, _position.y << 3);
         Gx::End();
     }
 }

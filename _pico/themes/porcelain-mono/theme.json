@@ -1,0 +1,12 @@
+{
+    "type": "sakura",
+    "name": "Porcelain Mono",
+    "description": "Clean minimalist off-white gallery paper with balanced slate accents.",
+    "author": "Abel Santos",
+    "primaryColor": {
+        "r": 92,
+        "g": 102,
+        "b": 120
+    },
+    "darkTheme": false
+}

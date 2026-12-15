@@ -1,0 +1,12 @@
+{
+    "type": "sakura",
+    "name": "Forest Moss",
+    "description": "Evergreen twilight canopy illuminated by fresh emerald leaf accents.",
+    "author": "Abel Santos",
+    "primaryColor": {
+        "r": 110,
+        "g": 214,
+        "b": 152
+    },
+    "darkTheme": true
+}

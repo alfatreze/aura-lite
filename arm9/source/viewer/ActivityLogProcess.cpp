@@ -15,36 +15,6 @@
 
 namespace
 {
-    u8 daysInMonth(u16 year, u8 month)
-    {
-        static constexpr u8 DAYS[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
-        if (month < 1 || month > 12)
-            return 30;
-        u8 d = DAYS[month - 1];
-        if (month == 2 && (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)))
-            d = 29;
-        return d;
-    }
-
-    void stepDateBack(u16& year, u8& month, u8& day)
-    {
-        if (day > 1)
-        {
-            day--;
-            return;
-        }
-        if (month > 1)
-        {
-            month--;
-            day = daysInMonth(year, month);
-            return;
-        }
-        if (year > 2000)
-            year--;
-        month = 12;
-        day = 31;
-    }
-
     const char* extractFileName(const char* path)
     {
         if (!path)
@@ -84,32 +54,40 @@ void ActivityLogProcess::BuildPalette()
         SakuraColorPalette::ResolveForStandalone(_appSettingsService.GetAppSettings(), primary, darkMode);
     }
 
+    Rgb<8, 8, 8> inkAccent = SakuraColorPalette::ContrastAccentInk(primary, darkMode);
+    _pal.darkMode = darkMode;
+    _pal.accR = primary.r;
+    _pal.accG = primary.g;
+    _pal.accB = primary.b;
+
     if (darkMode)
     {
-        _pal.bg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(18, 14, 24));
-        _pal.barBg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(32, 22, 42));
-        _pal.cardBg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(30, 22, 40));
-        _pal.selBg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(54, 38, 68));
-        _pal.border = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(64, 48, 82));
-        _pal.text = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(246, 236, 244));
-        _pal.muted = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(168, 148, 174));
-        _pal.track = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(48, 36, 62));
+        _pal.bg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(18, 13, 28));
+        _pal.glass = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(255, 255, 255));
+        _pal.cardBg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(32, 24, 46));
+        _pal.selBg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(58, 38, 72));
+        _pal.border = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(88, 66, 112));
+        _pal.text = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(249, 243, 252));
+        _pal.muted = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(176, 158, 194));
+        _pal.track = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(48, 36, 66));
+        _pal.onAccent = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(20, 12, 28));
     }
     else
     {
-        _pal.bg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(252, 246, 249));
-        _pal.barBg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(240, 224, 234));
-        _pal.cardBg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(248, 236, 242));
-        _pal.selBg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(238, 212, 226));
-        _pal.border = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(212, 186, 200));
-        _pal.text = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(40, 30, 38));
-        _pal.muted = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(124, 104, 118));
-        _pal.track = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(228, 208, 218));
+        _pal.bg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(252, 246, 251));
+        _pal.glass = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(92, 68, 116));
+        _pal.cardBg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(255, 252, 254));
+        _pal.selBg = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(244, 224, 238));
+        _pal.border = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(198, 174, 206));
+        _pal.text = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(32, 22, 40));
+        _pal.muted = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(110, 92, 124));
+        _pal.track = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(228, 214, 230));
+        _pal.onAccent = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(255, 252, 255));
     }
-    _pal.accent = BitmapCanvas::ToDs16(primary);
-    _pal.gold = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(244, 194, 68));
-    _pal.silver = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(190, 198, 212));
-    _pal.bronze = BitmapCanvas::ToDs16(Rgb<8, 8, 8>(212, 142, 92));
+    _pal.accent = BitmapCanvas::ToDs16(inkAccent);
+    _pal.gold = BitmapCanvas::ToDs16(darkMode ? Rgb<8, 8, 8>(255, 214, 112) : Rgb<8, 8, 8>(192, 124, 8));
+    _pal.silver = BitmapCanvas::ToDs16(darkMode ? Rgb<8, 8, 8>(204, 212, 228) : Rgb<8, 8, 8>(92, 102, 122));
+    _pal.bronze = BitmapCanvas::ToDs16(darkMode ? Rgb<8, 8, 8>(226, 154, 104) : Rgb<8, 8, 8>(164, 92, 46));
 }
 
 void ActivityLogProcess::LoadStats()
@@ -120,21 +98,25 @@ void ActivityLogProcess::LoadStats()
 
     rtc_datetime_t dt { };
     rtc_readDateTime(&dt);
-    u16 y = static_cast<u16>(2000 + dt.date.year);
-    u8 m = dt.date.month;
-    u8 d = dt.date.monthDay;
-
-    for (int i = 13; i >= 0; --i)
-    {
-        _dayPacked[i] = AppSettings::PackDate(y, m, d);
-        _dayCounts[i] = 0;
-        stepDateBack(y, m, d);
-    }
 
     {
         AppSettingsGuard lock(&_appSettingsService);
         const auto& settings = _appSettingsService.GetAppSettings();
         _favoritesCount = settings.favorites.size();
+
+        u16 anchorPacked = settings.ResolveActivityAnchorDate(
+            static_cast<u16>(2000 + dt.date.year), dt.date.month, dt.date.monthDay);
+
+        u16 y = 2000;
+        u8 m = 1;
+        u8 d = 1;
+        AppSettings::UnpackDate(anchorPacked, y, m, d);
+        for (int i = 13; i >= 0; --i)
+        {
+            _dayPacked[i] = AppSettings::PackDate(y, m, d);
+            _dayCounts[i] = 0;
+            AppSettings::StepDateBack(y, m, d);
+        }
 
         for (const auto& entry : settings.gameMeta)
         {
@@ -222,81 +204,78 @@ void ActivityLogProcess::ClampSelectionAndScroll()
 void ActivityLogProcess::RenderTopScreen()
 {
     u16* buf = _topBackBuf.get();
-    BitmapCanvas::Clear(buf, _pal.bg);
+    if (_pal.darkMode)
+        BitmapCanvas::RenderAuraBackdrop(buf, 22, 16, 35, 32, 22, 50, 128, 70, 100, _pal.accR, _pal.accG, _pal.accB, 46, 44, 24);
+    else
+        BitmapCanvas::RenderAuraBackdrop(buf, 253, 247, 253, 242, 232, 246, 128, 70, 100, _pal.accR, _pal.accG, _pal.accB, 42, 44, 22);
 
-    // Header bar
-    BitmapCanvas::FillRect(buf, 0, 0, 256, 21, _pal.barBg);
-    BitmapCanvas::FillRect(buf, 0, 21, 256, 1, _pal.border);
-    BitmapCanvas::DrawText(buf, 8, 7, "3DS ACTIVITY LOG", 20, _pal.accent);
-    BitmapCanvas::DrawText(buf, 174, 7, _tab == 0 ? "MOST PLAYED" : "RECENT", 12, _pal.muted);
+    // Header
+    BitmapCanvas::DrawTextAA(buf, kFontBody, 10, 4, "Activity Log", _pal.accent);
+    BitmapCanvas::DrawTextRightAA(buf, kFontCaption, 246, 5, _tab == 0 ? "Most Played" : "Recent", _pal.muted);
 
-    // 3 KPI summary cards (y = 28..64)
+    // 3 Aura rounded KPI cards (y = 22..58)
     auto drawKpi = [&] (int x, const char* label, u32 value)
     {
-        BitmapCanvas::FillRect(buf, x, 28, 76, 36, _pal.border);
-        BitmapCanvas::FillRect(buf, x + 1, 29, 74, 34, _pal.cardBg);
-        BitmapCanvas::FillRect(buf, x + 1, 29, 74, 2, _pal.accent);
-        BitmapCanvas::DrawText(buf, x + 6, 35, label, 11, _pal.muted);
+        BitmapCanvas::DrawRoundedCard(buf, x, 22, 76, 36, 9, _pal.cardBg, _pal.darkMode ? 210 : 235, _pal.glass, 32);
+        BitmapCanvas::DrawHorizontalDivider(buf, x + 8, 23, 60, _pal.accent, 185);
+        BitmapCanvas::DrawTextCenteredInBox(buf, kFontCaption, x, 26, 76, 12, label, _pal.muted);
         char valBuf[12];
         mini_snprintf(valBuf, sizeof(valBuf), "%u", static_cast<unsigned>(value));
-        BitmapCanvas::DrawText(buf, x + 6, 49, valBuf, 11, _pal.text);
+        BitmapCanvas::DrawTextCenteredInBox(buf, kFontTitle, x, 37, 76, 19, valBuf, _pal.text);
     };
-    drawKpi(8, "TOTAL PLAYS", _totalPlays);
-    drawKpi(90, "TITLES", static_cast<u32>(_rankingItems.size()));
-    drawKpi(172, "FAVORITES", _favoritesCount);
+    drawKpi(8, "Total Plays", _totalPlays);
+    drawKpi(90, "Titles", static_cast<u32>(_rankingItems.size()));
+    drawKpi(172, "Favorites", _favoritesCount);
 
-    // 14-Day Daily Play Bar Chart (y = 70..136)
-    BitmapCanvas::FillRect(buf, 8, 70, 240, 66, _pal.border);
-    BitmapCanvas::FillRect(buf, 9, 71, 238, 64, _pal.cardBg);
-    BitmapCanvas::DrawText(buf, 14, 76, "LAST 14 DAYS", 16, _pal.muted);
+    // 14-Day Daily Play Bar Chart (y = 63..128)
+    BitmapCanvas::DrawRoundedCard(buf, 8, 63, 240, 65, 10, _pal.cardBg, _pal.darkMode ? 210 : 235, _pal.glass, 32);
+    BitmapCanvas::DrawTextAA(buf, kFontCaption, 16, 67, "Last 14 Days", _pal.muted);
 
-    char peakStr[16];
-    mini_snprintf(peakStr, sizeof(peakStr), "Today:%u Peak:%u", _dayCounts[13], _maxDayCount);
-    BitmapCanvas::DrawText(buf, 140, 76, peakStr, 17, _pal.text);
+    char peakStr[24];
+    mini_snprintf(peakStr, sizeof(peakStr), "Latest: %u  \x01  Peak: %u", _dayCounts[13], _maxDayCount);
+    BitmapCanvas::DrawTextRightAA(buf, kFontCaption, 240, 67, peakStr, _pal.text);
 
-    constexpr int CHART_BASE_Y = 128;
-    constexpr int MAX_BAR_H = 38;
+    constexpr int CHART_BASE_Y = 121;
+    constexpr int MAX_BAR_H = 36;
     for (int i = 0; i < 14; ++i)
     {
         int bx = 18 + i * 16;
-        BitmapCanvas::FillRect(buf, bx, CHART_BASE_Y - MAX_BAR_H, 10, MAX_BAR_H, _pal.track);
+        BitmapCanvas::FillRoundedRect(buf, bx, CHART_BASE_Y - MAX_BAR_H, 10, MAX_BAR_H, 3, _pal.track, 160);
         if (_dayCounts[i] > 0)
         {
-            int h = std::max(3, static_cast<int>((_dayCounts[i] * MAX_BAR_H) / _maxDayCount));
-            u16 col = (i == 13) ? _pal.accent : _pal.silver;
-            BitmapCanvas::FillRect(buf, bx, CHART_BASE_Y - h, 10, h, col);
+            int h = std::max(5, static_cast<int>((_dayCounts[i] * MAX_BAR_H) / _maxDayCount));
+            u16 col = (i == 13) ? _pal.accent : BitmapCanvas::BlendRgb15(_pal.silver, _pal.accent, 90);
+            BitmapCanvas::FillRoundedRect(buf, bx, CHART_BASE_Y - h, 10, h, 3, col, 255);
         }
     }
-    BitmapCanvas::FillRect(buf, 16, CHART_BASE_Y + 1, 224, 1, _pal.border);
 
-    // Selected title detail card (y = 142..186)
-    BitmapCanvas::FillRect(buf, 8, 142, 240, 44, _pal.border);
-    BitmapCanvas::FillRect(buf, 9, 143, 238, 42, _pal.cardBg);
-    BitmapCanvas::FillRect(buf, 9, 143, 3, 42, _pal.accent);
+    // Selected title detail card (y = 133..172) -- plenty of space above y=177 footer!
+    BitmapCanvas::DrawRoundedCard(buf, 8, 133, 240, 39, 10, _pal.cardBg, _pal.darkMode ? 218 : 238, _pal.accent, 65);
 
     const auto& items = ActiveItems();
     if (items.empty())
     {
-        BitmapCanvas::DrawText(buf, 16, 152, "No launch history recorded yet.", 36, _pal.text);
-        BitmapCanvas::DrawText(buf, 16, 166, "Launch games to populate stats!", 36, _pal.muted);
+        BitmapCanvas::DrawTextAA(buf, kFontBody, 18, 138, "No launch history yet", _pal.text);
+        BitmapCanvas::DrawTextAA(buf, kFontCaption, 18, 154, "Play games to see activity stats.", _pal.muted);
     }
     else
     {
         const auto& sel = items[_selectedIdx];
-        BitmapCanvas::DrawText(buf, 16, 148, sel.title, 36, _pal.text);
+        BitmapCanvas::DrawTextAA(buf, kFontBody, 18, 138, sel.title, _pal.text, 220);
 
         char firstStr[12];
         char lastStr[12];
         formatPackedDate(sel.firstPlayedDate, firstStr, sizeof(firstStr));
         formatPackedDate(sel.lastPlayedDate, lastStr, sizeof(lastStr));
 
-        char metaLine[48];
-        mini_snprintf(metaLine, sizeof(metaLine), "Plays:%u 1st:%s Last:%s",
+        char metaLine[52];
+        mini_snprintf(metaLine, sizeof(metaLine), "%u plays  \x01  First %s  \x01  Last %s",
             sel.playCount, firstStr, lastStr);
-        BitmapCanvas::DrawText(buf, 16, 164, metaLine, 38, _pal.muted);
+        BitmapCanvas::DrawTextAA(buf, kFontCaption, 18, 155, metaLine, _pal.muted, 220);
     }
 
-    BitmapCanvas::DrawText(buf, 8, 178, "Tap/Pad:Select L/R:Tab B/START:Exit", 39, _pal.muted);
+    // Cleanly positioned outside cards with zero collision
+    BitmapCanvas::DrawTextCenteredAA(buf, kFontCaption, 128, 177, "Pad/Tap: Select   L/R: Tab   B: Exit", _pal.muted);
 
     DC_FlushRange(buf, 256 * 192 * 2);
 }
@@ -304,29 +283,29 @@ void ActivityLogProcess::RenderTopScreen()
 void ActivityLogProcess::RenderBottomScreen()
 {
     u16* buf = _bottomBackBuf.get();
-    BitmapCanvas::Clear(buf, _pal.bg);
+    if (_pal.darkMode)
+        BitmapCanvas::RenderAuraBackdrop(buf, 24, 18, 38, 16, 12, 26, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    else
+        BitmapCanvas::RenderAuraBackdrop(buf, 252, 245, 252, 240, 228, 244, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 
-    // Tab bar (y = 0..22)
-    BitmapCanvas::FillRect(buf, 0, 0, 256, BAR_H - 1, _pal.barBg);
-    BitmapCanvas::FillRect(buf, 0, BAR_H - 1, 256, 1, _pal.border);
-
+    // Header segmented tabs + Exit pill
     auto drawTab = [&] (int x, int w, const char* label, bool active)
     {
-        BitmapCanvas::FillRect(buf, x, 3, w, 17, _pal.border);
-        BitmapCanvas::FillRect(buf, x + 1, 4, w - 2, 15, active ? _pal.accent : _pal.cardBg);
-        int textLen = static_cast<int>(strlen(label));
-        int tx = x + std::max(2, (w - textLen * 6) / 2);
-        BitmapCanvas::DrawText(buf, tx, 8, label, 12, active ? _pal.bg : _pal.text);
+        if (active)
+            BitmapCanvas::FillRoundedRect(buf, x, 3, w, 17, 8, _pal.accent, 255);
+        else
+            BitmapCanvas::DrawRoundedCard(buf, x, 3, w, 17, 8, _pal.glass, 22, _pal.glass, 38);
+        BitmapCanvas::DrawTextCenteredInBox(buf, kFontCaption, x, 3, w, 17, label, active ? _pal.onAccent : _pal.text);
     };
 
-    drawTab(4, 82, "RANKING", _tab == 0);
-    drawTab(90, 82, "RECENT", _tab == 1);
-    drawTab(206, 46, "EXIT", false);
+    drawTab(6, 78, "Ranking", _tab == 0);
+    drawTab(88, 78, "Recent", _tab == 1);
+    drawTab(204, 46, "Exit", false);
 
     const auto& items = ActiveItems();
     if (items.empty())
     {
-        BitmapCanvas::DrawText(buf, 36, 94, "No games played yet.", 30, _pal.muted);
+        BitmapCanvas::DrawTextCenteredAA(buf, kFontBody, 128, 92, "No games played yet", _pal.muted);
         DC_FlushRange(buf, 256 * 192 * 2);
         return;
     }
@@ -347,10 +326,11 @@ void ActivityLogProcess::RenderBottomScreen()
         const auto& it = items[idx];
         int ry = BAR_H + 2 + r * ROW_H;
         bool selected = (idx == _selectedIdx);
-        u16 rowBg = selected ? _pal.selBg : _pal.cardBg;
 
-        BitmapCanvas::FillRect(buf, 6, ry, 244, 21, selected ? _pal.accent : _pal.border);
-        BitmapCanvas::FillRect(buf, 7, ry + 1, 242, 19, rowBg);
+        if (selected)
+            BitmapCanvas::DrawRoundedCard(buf, 6, ry, 244, 21, 7, _pal.selBg, 220, _pal.accent, 235);
+        else
+            BitmapCanvas::DrawRoundedCard(buf, 6, ry, 244, 21, 7, _pal.cardBg, _pal.darkMode ? 185 : 225, _pal.glass, 26);
 
         u16 rankColor = _pal.muted;
         if (idx == 0) rankColor = _pal.gold;
@@ -359,20 +339,21 @@ void ActivityLogProcess::RenderBottomScreen()
 
         char rankBuf[8];
         mini_snprintf(rankBuf, sizeof(rankBuf), "#%d", idx + 1);
-        BitmapCanvas::DrawText(buf, 11, ry + 7, rankBuf, 4, rankColor);
+        BitmapCanvas::DrawTextCenteredInBox(buf, kFontCaption, 9, ry, 24, 21, rankBuf, rankColor);
 
-        BitmapCanvas::DrawText(buf, 36, ry + 7, it.title, 22, _pal.text);
+        BitmapCanvas::DrawTextAA(buf, kFontBody, 35, BitmapCanvas::DrawTextVertCenteredY(kFontBody, ry, 21),
+            it.title, _pal.text, 130);
 
-        // Mini horizontal play bar
         constexpr int BAR_X = 172;
-        constexpr int BAR_W = 44;
-        BitmapCanvas::FillRect(buf, BAR_X, ry + 8, BAR_W, 5, _pal.track);
-        int fillW = std::max(2, static_cast<int>((it.playCount * BAR_W) / topPlays));
-        BitmapCanvas::FillRect(buf, BAR_X, ry + 8, fillW, 5, _pal.accent);
+        constexpr int BAR_W = 42;
+        BitmapCanvas::FillRoundedRect(buf, BAR_X, ry + 8, BAR_W, 5, 2, _pal.track, 200);
+        int fillW = std::max(4, static_cast<int>((it.playCount * BAR_W) / topPlays));
+        BitmapCanvas::FillRoundedRect(buf, BAR_X, ry + 8, fillW, 5, 2, _pal.accent, 255);
 
         char countBuf[8];
         mini_snprintf(countBuf, sizeof(countBuf), "%ux", it.playCount);
-        BitmapCanvas::DrawText(buf, 222, ry + 7, countBuf, 5, selected ? _pal.accent : _pal.text);
+        BitmapCanvas::DrawTextRightAA(buf, kFontCaption, 244, BitmapCanvas::DrawTextVertCenteredY(kFontCaption, ry, 21),
+            countBuf, selected ? _pal.accent : _pal.text);
     }
 
     DC_FlushRange(buf, 256 * 192 * 2);

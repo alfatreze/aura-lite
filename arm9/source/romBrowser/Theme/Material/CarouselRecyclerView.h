@@ -25,7 +25,10 @@ private:
     struct ViewPoolEntryEx
     {
         fix32<12> xPosition;
+        fix32<12> yPosition;
         fix32<12> width;
+        fix32<12> height;
+        u8 tint = 31;
     };
 
     std::array<ViewPoolEntryEx, 10> _viewPoolEx;
@@ -42,9 +45,6 @@ private:
 
     CarouselRecyclerView(const MaterialColorScheme* materialColorScheme)
         : _materialColorScheme(materialColorScheme) { }
-
-    void RenderCoverMask(GraphicsContext& graphicsContext, fix32<12> left, fix32<12> right) const;
-    void RenderRoundedCorners(GraphicsContext& graphicsContext, fix32<12> x, fix32<12> width) const;
 
     void SetSelectedItem(int itemIdx, bool initial) override;
     void UpdateItemPosition(int viewPoolIndex);

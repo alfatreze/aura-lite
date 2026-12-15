@@ -18,3 +18,13 @@ public:
 };
 
 inline IVramManager::~IVramManager() { }
+
+/// @brief Copies word-aligned tile data to VRAM via CPU stores (safe from DTCM stack buffers).
+inline void CopyCpu32ToVram(const void* src, vu16* dst, u32 byteSize)
+{
+    const u32* s = static_cast<const u32*>(src);
+    vu32* d = reinterpret_cast<vu32*>(dst);
+    u32 words = byteSize >> 2;
+    for (u32 i = 0; i < words; ++i)
+        d[i] = s[i];
+}

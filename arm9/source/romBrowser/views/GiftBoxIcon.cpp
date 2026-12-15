@@ -1,8 +1,10 @@
 #include "common.h"
+#include <nds/arm9/cache.h>
 #include <libtwl/dma/dmaNitro.h>
 #include "core/math/ColorConverter.h"
 #include "core/math/RgbMixer.h"
 #include "gui/GraphicsContext.h"
+#include "gui/IVramManager.h"
 #include "gui/OamBuilder.h"
 #include "gui/PaletteManager.h"
 #include "gui/palette/DirectPalette.h"
@@ -95,7 +97,7 @@ void GiftBoxIcon::UploadGraphics()
 
     alignas(32) u8 tileBuffer[TILE_COUNT * 32];
     buildGiftTiles(tileBuffer);
-    dma_ntrCopy32(3, tileBuffer, _vramAddress, sizeof(tileBuffer));
+    CopyCpu32ToVram(tileBuffer, static_cast<vu16*>(_vramAddress), sizeof(tileBuffer));
 }
 
 void GiftBoxIcon::Draw(GraphicsContext& graphicsContext, const Rgb<8, 8, 8>& backgroundColor)
@@ -130,13 +132,13 @@ void GiftBoxIcon::Draw(GraphicsContext& graphicsContext, const Rgb<8, 8, 8>& bac
     pltt[7] = ColorConverter::ToGBGR565(glintColor);
 
     u32 palRow = graphicsContext.GetPaletteManager().AllocRow(
-        DirectPalette(pltt), _position.y, _position.y + ICON_H);
+        DirectPalette(pltt), std::max(0, _position.y - 1), _position.y + ICON_H);
 
-    // Subtle 3DS gift box gentle idle hop (~0 or -1 px every ~1s)
+    // Subtle 3DS gift box gentle idle hop (~0 or -1 px every ~1s) + unwrap anticipation shake
     int hop = ((_frame >> 4) & 3) == 1 ? -1 : 0;
 
     auto oam = graphicsContext.GetOamManager().AllocOams(1);
-    OamBuilder::OamWithSize<32, 32>(_position.x, _position.y + hop, _vramOffset >> 7)
+    OamBuilder::OamWithSize<32, 32>(_position.x + _shakeOffset, _position.y + hop, _vramOffset >> 7)
         .WithPalette16(palRow)
         .WithPriority(graphicsContext.GetPriority())
         .Build(oam[0]);

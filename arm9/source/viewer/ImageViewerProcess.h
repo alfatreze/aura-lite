@@ -22,10 +22,17 @@ public:
 private:
     struct Palette
     {
+        bool darkMode;
+        u8 accR;
+        u8 accG;
+        u8 accB;
         u16 bg;
         u16 bar;
+        u16 glass;
+        u16 border;
         u16 text;
         u16 accent;
+        u16 onAccent;
         u16 muted;
     };
 
@@ -59,6 +66,7 @@ private:
     int _lastTouchX = 0;
     int _lastTouchY = 0;
     bool _dirty = true;
+    bool _hudVisible = true;
     volatile bool _exit = false;
 
     void ScanSiblingBmps(const char* currentPath);

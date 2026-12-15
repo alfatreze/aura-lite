@@ -1,0 +1,12 @@
+{
+    "type": "sakura",
+    "name": "Matcha Cream",
+    "description": "Warm stone paper canvas paired with rich botanical matcha ink.",
+    "author": "Abel Santos",
+    "primaryColor": {
+        "r": 78,
+        "g": 152,
+        "b": 98
+    },
+    "darkTheme": false
+}

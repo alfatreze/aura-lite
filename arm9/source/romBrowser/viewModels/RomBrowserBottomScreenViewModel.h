@@ -22,6 +22,7 @@ public:
             || state == RomBrowserState::Cheats
             || state == RomBrowserState::Search
             || state == RomBrowserState::DisplaySettings
+            || state == RomBrowserState::ToolsHub
             || state == RomBrowserState::Launching
             || state == RomBrowserState::GoingToSettingsScreen;
     }
@@ -122,6 +123,55 @@ public:
                 _romBrowserController->ShowGameInfo(vm->GetFileInfoManager().GetItem(sel));
             }
         }
+    }
+
+    bool HasSelectedItem() const
+    {
+        const auto& vm = _romBrowserController->GetRomBrowserViewModel();
+        if (!vm.IsValid())
+            return false;
+        int sel = vm->GetSelectedItem();
+        return sel >= 0 && (u32)sel < vm->GetFileInfoManager().GetItemCount();
+    }
+
+    const char* GetSelectedPrimaryActionLabel() const
+    {
+        const auto& vm = _romBrowserController->GetRomBrowserViewModel();
+        if (!vm.IsValid())
+            return "Play";
+        int sel = vm->GetSelectedItem();
+        if (sel < 0 || (u32)sel >= vm->GetFileInfoManager().GetItemCount())
+            return "Play";
+        const auto& item = vm->GetFileInfoManager().GetItem(sel);
+        if (_romBrowserController->IsGameGiftWrapped(item))
+            return "Unwrap";
+        auto cls = item.GetFileType()->GetClassification();
+        if (cls == FileTypeClassification::Folder)
+            return "Open";
+        const char* sn = item.GetFileType()->GetShortName();
+        if (sn && (strcmp(sn, "TXT") == 0 || strcmp(sn, "BMP") == 0 || strcmp(sn, "IMG") == 0))
+            return "View";
+        return "Play";
+    }
+
+    void LaunchSelected()
+    {
+        const auto& vm = _romBrowserController->GetRomBrowserViewModel();
+        if (!vm.IsValid())
+            return;
+        int sel = vm->GetSelectedItem();
+        if (sel < 0 || (u32)sel >= vm->GetFileInfoManager().GetItemCount())
+            return;
+        const auto& item = vm->GetFileInfoManager().GetItem(sel);
+        if (item.GetFileType()->GetClassification() == FileTypeClassification::Folder)
+            _romBrowserController->NavigateToPath(item.GetFileName());
+        else
+            _romBrowserController->LaunchFile(item);
+    }
+
+    bool IsKioskModeOrSelectedFolder() const
+    {
+        return _romBrowserController->GetAppSettings().kioskMode;
     }
 
 private:

@@ -30,6 +30,9 @@ public:
 
     /// @brief Applies a gentle interactive breeze impulse to ambient background particles.
     virtual void AddWindImpulse(s16 deltaPx) { (void)deltaPx; }
+
+    /// @brief Triggers a celebratory 3D burst particle fountain at the given screen coordinates.
+    virtual void TriggerUnwrapBurst(int originX, int originY) { (void)originX; (void)originY; }
 };
 
 inline IThemeBackground::~IThemeBackground() { }

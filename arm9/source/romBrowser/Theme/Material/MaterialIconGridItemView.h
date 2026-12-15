@@ -18,13 +18,15 @@ public:
     void SetGraphics(const VramToken& vramToken) override
     {
         _bgVramOffset = vramToken.GetVramOffset();
+        _favGemVramOffset = vramToken.GetAuxVramOffset();
     }
 
     static VramToken UploadGraphics(const VramContext& vramContext);
 
 private:
     const MaterialColorScheme* _materialColorScheme;
-    u32 _bgVramOffset;
+    u32 _bgVramOffset = 0;
+    u32 _favGemVramOffset = 0;
 
     MaterialIconGridItemView(std::unique_ptr<IRomBrowserItemViewModel> viewModel, const MaterialColorScheme* materialColorScheme)
         : IconGridItemView(std::move(viewModel)), _materialColorScheme(materialColorScheme) { }

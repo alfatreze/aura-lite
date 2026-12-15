@@ -11,15 +11,20 @@ public:
     class VramToken
     {
         u32 _vramOffset;
+        u32 _auxVramOffset;
     public:
         VramToken()
-            : _vramOffset(0) { }
+            : _vramOffset(0), _auxVramOffset(0) { }
 
-        explicit VramToken(u32 offset)
-            : _vramOffset(offset) { }
+        explicit VramToken(u32 offset, u32 auxOffset = 0)
+            : _vramOffset(offset), _auxVramOffset(auxOffset) { }
 
         constexpr u32 GetVramOffset() const { return _vramOffset; }
+        constexpr u32 GetAuxVramOffset() const { return _auxVramOffset; }
     };
+
+    void SetFavorite(bool favorite) { _isFavorite = favorite; }
+    bool IsFavorite() const { return _isFavorite; }
 
     void Update() override;
 
@@ -99,6 +104,7 @@ protected:
     SharedPtr<LabelView> _firstLine;
     SharedPtr<LabelView> _secondLine;
     SharedPtr<LabelView> _thirdLine;
+    bool _isFavorite = false;
     RomBrowserItemInputHandler _inputHandler;
 
     BannerListItemView(std::unique_ptr<IRomBrowserItemViewModel> viewModel, SharedPtr<LabelView> firstLine,

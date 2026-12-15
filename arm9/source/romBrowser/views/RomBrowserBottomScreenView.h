@@ -1,6 +1,7 @@
 #pragma once
 #include "AppBarView.h"
 #include "gui/views/View.h"
+#include "gui/views/Label2DView.h"
 #include "gui/views/RecyclerView.h"
 #include "../FileRecyclerAdapter.h"
 #include "../DisplayMode/RomBrowserDisplayMode.h"
@@ -11,6 +12,8 @@
 class IRomBrowserViewFactory;
 class VBlankTextureLoader;
 class IBgmService;
+struct MaterialColorScheme;
+class IFontRepository;
 
 class RomBrowserBottomScreenView : public View
 {
@@ -59,18 +62,28 @@ private:
 
     const RomBrowserDisplayMode* _romBrowserDisplayMode;
     const IThemeFileIconFactory* _themeFileIconFactory;
+    const MaterialColorScheme* _materialColorScheme;
     SharedPtr<RomBrowserAppBarView> _romBrowserAppBarView;
     SharedPtr<RomBrowserView> _romBrowserView;
+    SharedPtr<Label2DView> _playDockLabel;
+    SharedPtr<Label2DView> _optionsDockLabel;
+    const char* _lastPlayDockText = "";
     VBlankTextureLoader* _vblankTextureLoader;
     IBgmService* _bgmService = nullptr;
     FocusManager* _lastFocusManager = nullptr;
     bool _shoulderChordUsed = false;
     bool _bothShouldersHeld = false;
+    s8 _pressedDockBtn = -1; // 0 = Play, 1 = Options
+
+    Rectangle GetPlayDockRect() const;
+    Rectangle GetOptionsDockRect() const;
 
     RomBrowserBottomScreenView(
         RomBrowserBottomScreenViewModel* viewModel,
         const RomBrowserDisplayMode* displayMode,
         const IThemeFileIconFactory* themeFileIconFactory,
         const IRomBrowserViewFactory* romBrowserViewFactory,
-        VBlankTextureLoader* vblankTextureLoader);
+        VBlankTextureLoader* vblankTextureLoader,
+        const MaterialColorScheme* materialColorScheme,
+        const IFontRepository* fontRepository);
 };

@@ -14,6 +14,7 @@
 #include "gui/input/InputProvider.h"
 #include "themes/IFontRepository.h"
 #include "themes/material/MaterialColorScheme.h"
+#include "romBrowser/viewModels/RomBrowserViewModel.h"
 #include "bgm/UiSoundService.h"
 #include "SearchKeyboardDialogView.h"
 
@@ -159,10 +160,14 @@ void SearchKeyboardDialogView::ToggleNumericMode()
 void SearchKeyboardDialogView::UpdateQueryText()
 {
     char buf[48];
+    u32 matches = 0;
+    if (_controller && _controller->GetRomBrowserViewModel().IsValid())
+        matches = _controller->GetRomBrowserViewModel()->GetFileInfoManager().GetItemCount();
+
     if (_query[0] == 0)
-        StringUtil::Copy(buf, "Search: _", sizeof(buf));
+        mini_snprintf(buf, sizeof(buf), "Search (%u)", matches);
     else
-        mini_snprintf(buf, sizeof(buf), "Find: %s_", _query);
+        mini_snprintf(buf, sizeof(buf), "%s_ (%u)", _query, matches);
 
     _queryLabel->SetText(buf);
     _lastQueryVersion = _queryVersion;
@@ -245,22 +250,23 @@ void SearchKeyboardDialogView::Draw(GraphicsContext& graphicsContext)
     u32 oldPrio = graphicsContext.SetPriority(1);
 
     auto sheetBg = _materialColorScheme->GetColor(md::sys::color::surfaceContainerLow);
-    auto hiBg = RgbMixer::Lerp(sheetBg, _materialColorScheme->primary, 35, 100);
+    auto restKeyBg = RgbMixer::Lerp(sheetBg, _materialColorScheme->onSurface, 7, 100);
+    auto hiBg = RgbMixer::Lerp(sheetBg, _materialColorScheme->primary, 28, 100);
 
     _queryLabel->SetBackgroundColor(sheetBg);
     _queryLabel->SetForegroundColor(_materialColorScheme->onSurface);
 
     bool modeActive = (_pressedKey == HIT_MODE || _focusedKey == HIT_MODE);
-    _modeLabel->SetBackgroundColor(modeActive ? hiBg : sheetBg);
+    _modeLabel->SetBackgroundColor(modeActive ? hiBg : restKeyBg);
     _modeLabel->SetForegroundColor(modeActive ? _materialColorScheme->primary : _materialColorScheme->onSurfaceVariant);
 
     bool clearActive = (_pressedKey == HIT_CLEAR || _focusedKey == HIT_CLEAR);
-    _clearLabel->SetBackgroundColor(clearActive ? hiBg : sheetBg);
+    _clearLabel->SetBackgroundColor(clearActive ? hiBg : restKeyBg);
     _clearLabel->SetForegroundColor(clearActive ? _materialColorScheme->onSurface : _materialColorScheme->onSurfaceVariant);
 
     bool doneActive = (_pressedKey == HIT_DONE || _focusedKey == HIT_DONE);
-    _doneLabel->SetBackgroundColor(doneActive ? hiBg : sheetBg);
-    _doneLabel->SetForegroundColor(doneActive ? _materialColorScheme->onSurface : _materialColorScheme->primary);
+    _doneLabel->SetBackgroundColor(doneActive ? _materialColorScheme->primary : hiBg);
+    _doneLabel->SetForegroundColor(doneActive ? _materialColorScheme->onPrimary : _materialColorScheme->primary);
 
     _hintLabel->SetBackgroundColor(sheetBg);
     _hintLabel->SetForegroundColor(_materialColorScheme->onSurfaceVariant);
@@ -268,15 +274,16 @@ void SearchKeyboardDialogView::Draw(GraphicsContext& graphicsContext)
     for (int i = 0; i < KEY_COUNT; ++i)
     {
         bool active = (i == _pressedKey || i == _focusedKey);
-        _keyLabels[i]->SetBackgroundColor(active ? hiBg : sheetBg);
+        auto kBg = active ? hiBg : restKeyBg;
+        _keyLabels[i]->SetBackgroundColor(kBg);
         _keyLabels[i]->SetForegroundColor(active ? _materialColorScheme->primary : _materialColorScheme->onSurface);
 
-        if (active && (_keyCap21VramOffset != 0 || _keyCap32VramOffset != 0))
+        if (_keyCap21VramOffset != 0 || _keyCap32VramOffset != 0)
         {
             const auto& k = KEYS[i];
             int ky = _position.y + ROW_Y[k.row];
             u32 capPalRow = graphicsContext.GetPaletteManager().AllocRow(
-                GradientPalette(hiBg, hiBg), ky, ky + 16);
+                GradientPalette(kBg, kBg), ky, ky + 16);
             u32 tileOff = (k.w <= 24) ? _keyCap21VramOffset : _keyCap32VramOffset;
             auto oam = graphicsContext.GetOamManager().AllocOams(1);
             OamBuilder::OamWithSize<32, 16>(_position.x + k.x, ky, tileOff >> 7)

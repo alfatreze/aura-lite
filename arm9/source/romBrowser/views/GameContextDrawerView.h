@@ -118,10 +118,18 @@ private:
     int _cheatsRowIdx = -1;
     int _favoriteRowIdx = -1;
     int _giftWrapRowIdx = -1;
+    int _detailsRowIdx = -1;
     int _deleteRowIdx = -1;
+    bool _detailsMode = false;
     bool _deleteArmed = false;
+    bool _isFolder = false;
+    bool _isNds = false;
+    bool _isWrapped = false;
+    bool _kiosk = false;
     u32 _heartOutlineVramOffset = 0;
     u32 _heartFilledVramOffset = 0;
+    const IFontRepository* _fontRepository = nullptr;
+    FocusManager* _focusManager = nullptr;
     bool _oobPenDown = false;
 
     GameContextDrawerView(
@@ -131,6 +139,7 @@ private:
         const MaterialColorScheme* materialColorScheme,
         const IFontRepository* fontRepository);
 
+    void RebuildActionRows(FocusManager* focusManager);
     void UpdateSaveSlotRow();
     void UpdateCheatsRow();
     void UpdateFavoriteRowState();

@@ -3,6 +3,7 @@
 #include "services/settings/AppSettings.h"
 #include "services/settings/JsonAppSettingsSerializer.h"
 #include "services/settings/JsonAppSettingsService.h"
+#include "core/StringUtil.h"
 #include "fat/File.h"
 #include <string>
 
@@ -149,4 +150,33 @@ TEST_CASE(SettingsAndMetadata, CorruptedSettingsNotWipedByServiceLoad)
     // Service must preserve the user's broken file rather than silently overwriting it!
     std::string after = readHostFileString("/_pico/settings.json");
     EXPECT_STREQ(after.c_str(), broken);
+}
+
+TEST_CASE(SettingsAndMetadata, GameCode4CharExtractionWithoutPrecisionFmt)
+{
+    char codeBuf[5] = { };
+    EXPECT_EQ(StringUtil::CopyGameCode4(codeBuf, "AENE01", sizeof(codeBuf)), 4u);
+    EXPECT_STREQ(codeBuf, "AENE");
+
+    EXPECT_EQ(StringUtil::CopyGameCode4(codeBuf, "HB", sizeof(codeBuf)), 2u);
+    EXPECT_STREQ(codeBuf, "HB");
+
+    EXPECT_EQ(StringUtil::CopyGameCode4(codeBuf, nullptr, sizeof(codeBuf)), 0u);
+    EXPECT_STREQ(codeBuf, "");
+}
+
+TEST_CASE(SettingsAndMetadata, ActivityAnchorDateFallsBackWhenRtcWindowEmpty)
+{
+    AppSettings settings;
+    // Populate 14 consecutive days ending 2026-12-15
+    for (u8 d = 2; d <= 15; ++d)
+        settings.RecordDailyLaunch(AppSettings::PackDate(2026, 12, d));
+
+    // When RTC clock is stuck at 2000-01-01 (no hits in RTC 14-day window), anchor must fall back to 2026-12-15
+    u16 fallbackAnchor = settings.ResolveActivityAnchorDate(2000, 1, 1);
+    EXPECT_EQ(fallbackAnchor, AppSettings::PackDate(2026, 12, 15));
+
+    // When RTC matches within 14 days (e.g. 2026-12-18), keep RTC date as anchor
+    u16 inWindowAnchor = settings.ResolveActivityAnchorDate(2026, 12, 18);
+    EXPECT_EQ(inWindowAnchor, AppSettings::PackDate(2026, 12, 18));
 }

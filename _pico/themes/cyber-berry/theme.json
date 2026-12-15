@@ -1,0 +1,12 @@
+{
+    "type": "sakura",
+    "name": "Cyber Berry",
+    "description": "Electric plum twilight lit with vibrant berry magenta highlights.",
+    "author": "Abel Santos",
+    "primaryColor": {
+        "r": 238,
+        "g": 102,
+        "b": 214
+    },
+    "darkTheme": true
+}

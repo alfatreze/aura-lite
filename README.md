@@ -25,33 +25,39 @@ Sakura Infinite reimagines `LNH-team/pico-launcher` around the fluid stylus ergo
 
 ## Feature Highlights
 
-### Multiple Signature Layouts & Adaptive Themes
-Switch effortlessly (`SELECT` or the top-right Display button) between **Horizontal Icon Grid** (2/3/4 zoomable rows), **Vertical Grid**, **Banner List**, and **3DS-style CoverFlow** with indexed box art, live falling sakura petals, 7 curated accent presets, and **Twilight Dark / Blossom Light** modes.
+### Multiple Signature Layouts & 10+ Aura Themes
+Switch effortlessly (`SELECT` or the Display Studio button) between **Horizontal Icon Grid** (1–3 zoomable rows), **Vertical Grid**, **Banner List**, and 5-box **3DS-style CoverFlow** with indexed DS box art, live falling sakura petals (scaling automatically for extra density on DSi/3DS hardware), **10+ curated Dark & Light themes** with live synthesized previews, and borderless icons anchored by a roomy touch dock (`Play` + `Options · Y`).
 
 <p align="center">
   <img src="docs/screenshots/03-banner-list.png" width="230" alt="Banner List Layout" />
-  <img src="docs/screenshots/07-display-settings.png" width="230" alt="Display & Theme Picker" />
+  <img src="docs/screenshots/07-display-settings.png" width="230" alt="Display Studio" />
+  <img src="docs/screenshots/16-theme-list.png" width="230" alt="Curated Theme Browser" />
+</p>
+
+### Contextual Slide-Left Game Drawer & Utilities Hub
+Press `Y` (or tap **Options · Y**) on any title for instant access without leaving your library, or tap the top-bar **Utilities Hub** button for 1-tap access to every built-in app:
+- **Multi-Slot Saves (`Slot 1–4`)** with one-tap **`.sav` Backup**
+- **R4 `usrcheat.dat` Cheats Manager** with folder browsing, per-game toggles, and a safe two-press `X` clear confirmation
+- **Favorite Hearts**, **4-Beat Gift Unwrap**, **Companion Manual Reader**, and on-demand **Details & File** management (Hide / Delete)
+
+<p align="center">
+  <img src="docs/screenshots/05-game-drawer.png" width="230" alt="Slide-Left Game Drawer" />
+  <img src="docs/screenshots/17-drawer-details.png" width="230" alt="Drawer Details and File Panel" />
+  <img src="docs/screenshots/15-tools-hub.png" width="230" alt="Utilities Hub" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/06-cheats-manager.png" width="230" alt="Cheats Manager" />
+  <img src="docs/screenshots/08-search-keyboard.png" width="230" alt="Touch Search Keyboard" />
   <img src="docs/screenshots/13-gift-wrap.png" width="230" alt="3DS Gift Wrap Mode" />
 </p>
 
-### Contextual Slide-Left Game Drawer & Power Tools
-Press `Y` (or swipe/tap the right edge) on any title for instant access without leaving your library:
-- **Multi-Slot Saves (`Slot 1–4`)** with one-tap **`.sav` Backup**
-- **R4 `usrcheat.dat` Cheats Manager** with folder browsing, per-game toggles, and a safe two-press `X` clear confirmation
-- **Favorite**, **Gift Wrap / Unwrap**, **Companion Manual Reader**, and **Hide / Delete**
-
-<p align="center">
-  <img src="docs/screenshots/05-game-drawer.png" width="240" alt="Slide-Left Game Drawer" />
-  <img src="docs/screenshots/06-cheats-manager.png" width="240" alt="Cheats Manager" />
-  <img src="docs/screenshots/08-search-keyboard.png" width="240" alt="Touch Search Keyboard" />
-</p>
-
-### Built-In 3DS Utilities & Media Viewers
-Every tool works offline right from your DS:
-- **Sakura Game Notes (`L + X`)** — 16-page stylus sketchpad saved as standard 4bpp `.bmp` files
-- **3DS Activity Log (`L + A`)** — play counts, first/last played dates, favorites, and Top Ranked titles
-- **UTF-8 Text & Manual Reader** — clean punctuation rendering, page jumping, and Dark/Paper toggle
-- **BMP Artwork Viewer** — fit/1:1 zoom, D-pad & stylus panning, and prev/next gallery browsing
+### Built-In Aura 2.0 Utilities & Media Viewers
+Every tool works offline right on original DS (NTR) as well as DSi & 3DS (TWL):
+- **Sakura Game Notes (`L + X`)** — 16-page dot-grid stylus sketchpad with circular color swatches, Undo, and `.bmp` export
+- **3DS Activity Log (`L + A`)** — 14-day play chart, play counts, first/last played dates, favorites, and Top Ranked titles
+- **Proportional Text & Manual Reader** — hinge-safe dual-screen reading with Nunito AA typography and Twilight/Warm Paper/Daylight themes
+- **BMP Artwork Viewer** — fit/1x/2x zoom, D-pad & stylus panning, HUD hide toggle, and gallery browsing
 - **Kiosk Lock (`L + R + START`)** — kid-safe / showcase lock preventing accidental deletions or setting edits
 
 <p align="center">
@@ -74,7 +80,7 @@ Every tool works offline right from your DS:
 
 ### Option A — One-Click Setup via DS Doctor (Recommended)
 1. Open **[DS Doctor](../ds-doctor/README.md)** on macOS and insert your **DSpico**, **M3 DS Real**, or compatible Pico-Loader microSD card.
-2. Open the **Hydra Switcher** tab and click **Install / Add Sakura Infinite** — DS Doctor automatically installs Pico-Loader, `HYDRA_SWITCHER.nds`, Sakura Infinite, and all 4 built-in themes.
+2. Open the **Hydra Switcher** tab and click **Install / Add Sakura Infinite** — DS Doctor automatically installs Pico-Loader, `HYDRA_SWITCHER.nds`, Sakura Infinite, and all 10+ built-in themes.
 
 ### Option B — Manual SD Card Install
 1. Copy `LAUNCHER.nds` to your flashcart boot location (for example `/_picoboot.nds` on DSpico/M3DS Real or `/_switcher/shells/sakura-infinite/boot.nds` when paired with Hydra Switcher).

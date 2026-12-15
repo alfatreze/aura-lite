@@ -47,6 +47,66 @@ public:
         day = static_cast<u8>(packed & 0x1F);
     }
 
+    static constexpr u8 DaysInMonth(u16 year, u8 month)
+    {
+        constexpr u8 DAYS[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+        if (month < 1 || month > 12)
+            return 30;
+        u8 d = DAYS[month - 1];
+        if (month == 2 && (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)))
+            d = 29;
+        return d;
+    }
+
+    static constexpr void StepDateBack(u16& year, u8& month, u8& day)
+    {
+        if (day > 1)
+        {
+            day--;
+            return;
+        }
+        if (month > 1)
+        {
+            month--;
+            day = DaysInMonth(year, month);
+            return;
+        }
+        if (year > 2000)
+            year--;
+        month = 12;
+        day = 31;
+    }
+
+    u16 ResolveActivityAnchorDate(u16 rtcYear, u8 rtcMonth, u8 rtcDay) const
+    {
+        u16 anchorPacked = PackDate(rtcYear, rtcMonth, rtcDay);
+        u16 rtcWin[14] { };
+        u16 ty = rtcYear;
+        u8 tm = rtcMonth;
+        u8 td = rtcDay;
+        for (int i = 13; i >= 0; --i)
+        {
+            rtcWin[i] = PackDate(ty, tm, td);
+            StepDateBack(ty, tm, td);
+        }
+
+        bool rtcHasHit = false;
+        u16 maxLoggedDate = 0;
+        for (const auto& dl : dailyLog)
+        {
+            if (dl.launches == 0)
+                continue;
+            if (dl.packedDate > maxLoggedDate)
+                maxLoggedDate = dl.packedDate;
+            for (int i = 0; i < 14; ++i)
+            {
+                if (rtcWin[i] == dl.packedDate)
+                    rtcHasHit = true;
+            }
+        }
+        return (!rtcHasHit && maxLoggedDate > 0) ? maxLoggedDate : anchorPacked;
+    }
+
     String<char, 16> language = "english";
     String<char, 64> theme = "sakura";
     String<char, 256> lastUsedFilePath = "";

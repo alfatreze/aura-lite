@@ -56,7 +56,11 @@ public:
     {
         if (!name || name[0] == 0)
             return false;
-        if (strcasecmp(name, "light") == 0)
+        if (strcasecmp(name, "light") == 0 ||
+            strcasecmp(name, "matcha-cream") == 0 ||
+            strcasecmp(name, "sunset-peach") == 0 ||
+            strcasecmp(name, "lavender-mist") == 0 ||
+            strcasecmp(name, "porcelain-mono") == 0)
             return true;
         size_t len = strlen(name);
         if (len >= 6)
@@ -66,6 +70,16 @@ public:
                 return true;
         }
         return false;
+    }
+
+    static Rgb<8, 8, 8> ContrastAccentInk(const Rgb<8, 8, 8>& raw, bool darkMode)
+    {
+        if (darkMode)
+            return raw;
+        return Rgb<8, 8, 8>(
+            static_cast<u8>((static_cast<u16>(raw.r) * 145) / 255),
+            static_cast<u8>((static_cast<u16>(raw.g) * 135) / 255),
+            static_cast<u8>((static_cast<u16>(raw.b) * 145) / 255));
     }
 
     static void ResolveForStandalone(const AppSettings& settings,

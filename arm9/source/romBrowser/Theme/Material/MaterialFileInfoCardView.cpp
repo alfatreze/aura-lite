@@ -66,18 +66,8 @@ void MaterialFileInfoCardView::Draw(GraphicsContext& graphicsContext)
     BannerView::Draw(graphicsContext);
 
     const auto& bgColor = _materialColorScheme->secondaryContainer;
-    const auto& fgColor = _materialColorScheme->mainIconBg;
-    u32 iconCellPlttRow = graphicsContext.GetPaletteManager().AllocRow(
-        GradientPalette(bgColor, fgColor));
-
-    gfx_oam_entry_t* oam = graphicsContext.GetOamManager().AllocOams(1);
-    OamBuilder::OamWithSize<64, 64>(_position.x + 18, _position.y + 130 - 8, _iconCellVramOffset >> 7)
-        .WithPalette16(iconCellPlttRow)
-        .WithPriority(3)
-        .Build(oam[0]);
-
     if (_icon)
     {
-        _icon->Draw(graphicsContext, fgColor);
+        _icon->Draw(graphicsContext, bgColor);
     }
 }

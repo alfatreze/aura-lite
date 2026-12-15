@@ -51,5 +51,5 @@ private:
     void BuildWrappedLines();
     int GetMaxScrollPx() const;
     void RenderFrame();
-    void DrawScreenLines(u16* buf, int startY, int firstLineIdx, int lineCount, u16 bgColor, u16 fgColor) const;
+    void DrawScreenLines(u16* buf, int bodyTopY, int bodyH, int firstPixelY, u16 bgColor, u16 fgColor) const;
 };

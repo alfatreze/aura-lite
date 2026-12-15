@@ -13,9 +13,15 @@
 #include "core/mini-printf.h"
 #include "core/StringUtil.h"
 #include "core/math/ColorConverter.h"
+#include "core/math/RgbMixer.h"
 #include "gui/Alignment.h"
 #include "gui/GraphicsContext.h"
+#include "gui/VramContext.h"
 #include "gui/IVramManager.h"
+#include "gui/OamBuilder.h"
+#include "gui/OamManager.h"
+#include "gui/PaletteManager.h"
+#include "gui/palette/DirectPalette.h"
 #include "themes/IFontRepository.h"
 #include "themes/material/MaterialColorScheme.h"
 #include "../FileType/FileCover.h"
@@ -24,6 +30,151 @@
 #include "systemIpc.h"
 #include "MiniCalendarRenderer.h"
 #include "RomBrowserTopScreenView.h"
+
+namespace
+{
+    void formatCleanBreadcrumb(const IRomBrowserController* controller, char* outBuf, u32 maxLen)
+    {
+        if (!controller)
+        {
+            StringUtil::Copy(outBuf, "Games", maxLen);
+            return;
+        }
+        const char* sq = controller->GetSearchQuery();
+        if (sq && sq[0] != 0)
+        {
+            mini_snprintf(outBuf, maxLen, "Search: %s", sq);
+            return;
+        }
+        auto vm = controller->GetViewMode();
+        if (vm == RomBrowserViewMode::Favorites)
+        {
+            StringUtil::Copy(outBuf, "Favorites", maxLen);
+            return;
+        }
+        if (vm == RomBrowserViewMode::Recent)
+        {
+            StringUtil::Copy(outBuf, "Recent", maxLen);
+            return;
+        }
+
+        const char* raw = controller->GetCurrentFolderPath();
+        if (!raw || raw[0] == 0)
+        {
+            StringUtil::Copy(outBuf, "Root", maxLen);
+            return;
+        }
+        if (strncasecmp(raw, "fat:", 4) == 0)
+            raw += 4;
+        if (strcmp(raw, "/") == 0 || raw[0] == 0)
+            StringUtil::Copy(outBuf, "Root", maxLen);
+        else if (strcasecmp(raw, "/roms/nds") == 0 || strcasecmp(raw, "/roms") == 0)
+            StringUtil::Copy(outBuf, "Games", maxLen);
+        else
+        {
+            const char* slash = strrchr(raw, '/');
+            StringUtil::Copy(outBuf, (slash && slash[1] != 0) ? (slash + 1) : raw, maxLen);
+        }
+    }
+
+    void formatHeroSubMeta(const IRomBrowserController* controller, const FileInfo& item, char* outBuf, u32 maxLen)
+    {
+        if (item.GetFileType()->GetClassification() == FileTypeClassification::Folder)
+        {
+            StringUtil::Copy(outBuf, "Folder \xC2\xB7 Press A or Tap to Open", maxLen);
+            return;
+        }
+        if (!controller)
+        {
+            outBuf[0] = 0;
+            return;
+        }
+        char fullPath[256];
+        controller->GetFullPathForFile(item, fullPath, sizeof(fullPath));
+        const auto* meta = controller->GetAppSettings().FindGameMeta(fullPath);
+        bool isFav = controller->IsFavorite(item);
+        u16 plays = meta ? meta->playCount : 0;
+        u8 slot = meta ? meta->saveSlot : 0;
+        bool cheats = meta ? meta->cheatsEnabled : false;
+
+        char slotStr[16];
+        if (slot == 0) StringUtil::Copy(slotStr, "Default", sizeof(slotStr));
+        else mini_snprintf(slotStr, sizeof(slotStr), "Slot %u", slot);
+
+        if (plays > 0)
+        {
+            if (isFav && cheats)
+                mini_snprintf(outBuf, maxLen, "%s \xC2\xB7 %u plays \xC2\xB7 Cheats", slotStr, plays);
+            else if (isFav)
+                mini_snprintf(outBuf, maxLen, "Favorite \xC2\xB7 %u plays \xC2\xB7 %s", plays, slotStr);
+            else
+                mini_snprintf(outBuf, maxLen, "%u plays \xC2\xB7 %s", plays, slotStr);
+        }
+        else if (isFav)
+        {
+            mini_snprintf(outBuf, maxLen, "Favorite \xC2\xB7 %s", slotStr);
+        }
+        else
+        {
+            u32 mb = item.GetFileSize() / (1024 * 1024);
+            if (mb > 0)
+                mini_snprintf(outBuf, maxLen, "Ready \xC2\xB7 %u MB \xC2\xB7 %s", mb, slotStr);
+            else
+                mini_snprintf(outBuf, maxLen, "Ready \xC2\xB7 %u KB", std::max<u32>(1, item.GetFileSize() / 1024));
+        }
+    }
+
+    void setBattPx(u8* tiles, int x, int y, u8 val)
+    {
+        if (x < 0 || x >= 16 || y < 0 || y >= 16)
+            return;
+        int tx = x >> 3;
+        int ty = y >> 3;
+        int lx = x & 7;
+        int ly = y & 7;
+        int idx = (ty * 2 + tx) * 32 + ly * 4 + (lx >> 1);
+        if (lx & 1)
+            tiles[idx] = static_cast<u8>((tiles[idx] & 0x0F) | ((val & 0x0F) << 4));
+        else
+            tiles[idx] = static_cast<u8>((tiles[idx] & 0xF0) | (val & 0x0F));
+    }
+
+    // Visual 15x9 battery silhouette placed cleanly in a 16x16 OAM sprite:
+    // Color 1 = outline rim, Color 2 = active bar fill, Color 3 = empty track
+    void buildBatteryTiles(u8* tiles, u8 bars, bool charging)
+    {
+        memset(tiles, 0, 128);
+        // Body y=3..11, x=1..13, nub y=5..9, x=14
+        for (int x = 1; x <= 13; ++x)
+        {
+            setBattPx(tiles, x, 3, 1);
+            setBattPx(tiles, x, 11, 1);
+        }
+        for (int y = 4; y <= 10; ++y)
+        {
+            setBattPx(tiles, 1, y, 1);
+            setBattPx(tiles, 13, y, 1);
+        }
+        for (int y = 5; y <= 9; ++y)
+            setBattPx(tiles, 14, y, 1);
+
+        // Clean symmetric 2px wide bars at x=2..3, 5..6, 8..9, 11..12 inside inner 2..12:
+        for (int y = 4; y <= 10; ++y)
+            for (int x = 2; x <= 12; ++x)
+                setBattPx(tiles, x, y, 0);
+        for (int b = 0; b < 4; ++b)
+        {
+            int x0 = 2 + b * 3;
+            if (b == 3) x0 = 11;
+            u8 col = (charging || b < bars) ? 2 : 3;
+            for (int y = 5; y <= 9; ++y)
+            {
+                setBattPx(tiles, x0, y, col);
+                setBattPx(tiles, x0 + 1, y, col);
+            }
+        }
+    }
+}
 
 RomBrowserTopScreenView::RomBrowserTopScreenView(
     SharedPtr<RomBrowserViewModel> viewModel,
@@ -35,39 +186,37 @@ RomBrowserTopScreenView::RomBrowserTopScreenView(
     : _viewModel(std::move(viewModel))
     , _themeFileIconFactory(themeFileIconFactory)
     , _fileInfoView(romBrowserViewFactory->CreateFileInfoView())
-    , _pathHudLabel(Label2DView::CreateShared(124, 16, 128, fontRepository->GetFont(FontType::Medium7_5)))
-    , _clockHudLabel(Label2DView::CreateShared(118, 16, 40, fontRepository->GetFont(FontType::Medium7_5)))
+    , _pathHudLabel(Label2DView::CreateShared(136, 16, 128, fontRepository->GetFont(FontType::Medium7_5)))
+    , _clockHudLabel(Label2DView::CreateShared(94, 16, 40, fontRepository->GetFont(FontType::Medium7_5)))
     , _materialColorScheme(materialColorScheme)
     , _showCover(displayMode->ShowCoverOnTopScreen())
     , _coverPosition(romBrowserViewFactory->GetTopCoverPosition())
 {
     _pathHudLabel->SetPosition(8, 3);
     _pathHudLabel->SetEllipsisStyle(LabelView::EllipsisStyle::Ellipsis);
-    _clockHudLabel->SetPosition(130, 3);
+    _clockHudLabel->SetPosition(136, 3);
     _clockHudLabel->SetHorizontalAlignment(Alignment::End);
 
     AddChildTail(_pathHudLabel.GetPointer());
     AddChildTail(_clockHudLabel.GetPointer());
     AddChildTail(_fileInfoView.GetPointer());
 
-    const auto* controller = _viewModel->GetRomBrowserController();
-    const char* sq = controller ? controller->GetSearchQuery() : nullptr;
-    if (sq && sq[0] != 0)
-    {
-        char findBuf[48];
-        mini_snprintf(findBuf, sizeof(findBuf), "Find: %s", sq);
-        _pathHudLabel->SetText(findBuf);
-    }
-    else
-    {
-        _pathHudLabel->SetText(controller ? controller->GetCurrentFolderPath() : "/");
-    }
+    char crumb[48];
+    formatCleanBreadcrumb(_viewModel->GetRomBrowserController(), crumb, sizeof(crumb));
+    _pathHudLabel->SetText(crumb);
     UpdateHudLabels(true);
 }
 
 void RomBrowserTopScreenView::InitVram(const VramContext& vramContext)
 {
     ViewContainer::InitVram(vramContext);
+    const auto objVramManager = vramContext.GetObjVramManager();
+    if (objVramManager)
+    {
+        _batteryVramOffset = objVramManager->Alloc(128);
+        _batteryVramAddr = objVramManager->GetVramAddress(_batteryVramOffset);
+        _batteryGraphicsDirty = true;
+    }
     int tileIndex = 0;
     vu16* mapPtr = (vu16*)((u8*)GFX_BG_SUB + 0x3800);
     for (int y = 0; y < 12; y++)
@@ -79,6 +228,18 @@ void RomBrowserTopScreenView::InitVram(const VramContext& vramContext)
         }
         mapPtr += 2;
     }
+}
+
+void RomBrowserTopScreenView::UploadBatteryIconGraphics() const
+{
+    if (!_batteryVramAddr)
+        return;
+    bool charging = (_lastBatteryRaw & 0x80) != 0;
+    u8 rawLvl = _lastBatteryRaw & 0x07;
+    u8 bars = (rawLvl == 0) ? 1 : ((rawLvl > 4) ? 4 : rawLvl);
+    alignas(32) u8 tiles[128];
+    buildBatteryTiles(tiles, bars, charging);
+    CopyCpu32ToVram(tiles, _batteryVramAddr, sizeof(tiles));
 }
 
 void RomBrowserTopScreenView::Update()
@@ -139,11 +300,20 @@ void RomBrowserTopScreenView::Update()
                 }
                 else
                 {
-                    _fileInfoView->SetFileNameAsync(_viewModel->GetBgTaskQueue(), item.GetFileName(), fileNameAsTitle);
+                    if (fileNameAsTitle)
+                    {
+                        _fileInfoView->SetFileNameAsync(_viewModel->GetBgTaskQueue(), item.GetFileName(), true);
+                    }
+                    else
+                    {
+                        char subMeta[64];
+                        formatHeroSubMeta(controller, item, subMeta, sizeof(subMeta));
+                        _fileInfoView->SetFileNameAsync(_viewModel->GetBgTaskQueue(), subMeta, false);
+                    }
                 }
 
                 _lastSelectedItem = selectedItem;
-                _coverPopFrames = 12;
+                _coverPopFrames = 15;
 
                 auto cover = fileInfoManager.GetFileCover(selectedItem);
                 if (cover.IsValid())
@@ -196,6 +366,29 @@ void RomBrowserTopScreenView::Draw(GraphicsContext& graphicsContext)
             : _materialColorScheme->onSurfaceVariant);
         _clockHudLabel->SetBackgroundColor(_materialColorScheme->inverseOnSurface);
         _clockHudLabel->SetForegroundColor(_materialColorScheme->primary);
+
+        if (_batteryVramOffset != 0)
+        {
+            bool charging = (_lastBatteryRaw & 0x80) != 0;
+            u8 rawLvl = _lastBatteryRaw & 0x07;
+            u16 battPltt[16] = { };
+            battPltt[0] = 0x0000;
+            battPltt[1] = ColorConverter::ToGBGR565(_materialColorScheme->onSurfaceVariant);
+            if (charging)
+                battPltt[2] = ColorConverter::ToGBGR565(Rgb<8, 8, 8>(255, 214, 112));
+            else if (rawLvl <= 1)
+                battPltt[2] = ColorConverter::ToGBGR565(Rgb<8, 8, 8>(255, 118, 136));
+            else
+                battPltt[2] = ColorConverter::ToGBGR565(Rgb<8, 8, 8>(124, 224, 168));
+            battPltt[3] = ColorConverter::ToGBGR565(RgbMixer::Lerp(_materialColorScheme->inverseOnSurface, _materialColorScheme->onSurfaceVariant, 25, 100));
+
+            u32 palRow = graphicsContext.GetPaletteManager().AllocRow(DirectPalette(battPltt), 2, 18);
+            auto* oam = graphicsContext.GetOamManager().AllocOams(1);
+            OamBuilder::OamWithSize<16, 16>(234, 1, _batteryVramOffset >> 7)
+                .WithPalette16(palRow)
+                .WithPriority(graphicsContext.GetPriority())
+                .Build(oam[0]);
+        }
     }
     ViewContainer::Draw(graphicsContext);
 }
@@ -205,15 +398,12 @@ void RomBrowserTopScreenView::UpdateHudLabels(bool forceRead)
     const auto* controller = _viewModel->GetRomBrowserController();
     const char* toast = controller ? controller->GetActiveToast() : "";
     bool hasToast = toast && toast[0] != 0;
-    const char* sq = controller ? controller->GetSearchQuery() : nullptr;
 
     char desiredPath[48];
     if (hasToast)
         StringUtil::Copy(desiredPath, toast, sizeof(desiredPath));
-    else if (sq && sq[0] != 0)
-        mini_snprintf(desiredPath, sizeof(desiredPath), "Find: %s", sq);
     else
-        StringUtil::Copy(desiredPath, controller ? controller->GetCurrentFolderPath() : "/", sizeof(desiredPath));
+        formatCleanBreadcrumb(controller, desiredPath, sizeof(desiredPath));
 
     if (forceRead || hasToast != _showingToast || strcmp(desiredPath, _lastPathHudText) != 0)
     {
@@ -257,6 +447,7 @@ void RomBrowserTopScreenView::UpdateHudLabels(bool forceRead)
         if (batt != _lastBatteryRaw)
         {
             _lastBatteryRaw = batt;
+            _batteryGraphicsDirty = true;
             hudChanged = true;
         }
         _hudBattCounter = 300;
@@ -273,26 +464,16 @@ void RomBrowserTopScreenView::UpdateHudLabels(bool forceRead)
         _lastHudItem = sel;
         _lastHudCount = count;
 
-        bool charging = (_lastBatteryRaw & 0x80) != 0;
-        u8 level = _lastBatteryRaw & 0x07;
-        char battStr[8];
-        if (charging)
-            StringUtil::Copy(battStr, "CHG", sizeof(battStr));
-        else if (level <= 1)
-            StringUtil::Copy(battStr, "LOW", sizeof(battStr));
-        else
-            mini_snprintf(battStr, sizeof(battStr), "B%u", level);
-
-        char hudBuf[40];
+        char hudBuf[32];
         if (count > 0 && sel >= 0)
         {
-            mini_snprintf(hudBuf, sizeof(hudBuf), "%d/%u %02u:%02u %s",
-                sel + 1, count, _lastDateTime.time.hour, _lastDateTime.time.minute, battStr);
+            mini_snprintf(hudBuf, sizeof(hudBuf), "%d/%u  %02u:%02u",
+                sel + 1, count, _lastDateTime.time.hour, _lastDateTime.time.minute);
         }
         else
         {
-            mini_snprintf(hudBuf, sizeof(hudBuf), "%02u:%02u %s",
-                _lastDateTime.time.hour, _lastDateTime.time.minute, battStr);
+            mini_snprintf(hudBuf, sizeof(hudBuf), "%02u:%02u",
+                _lastDateTime.time.hour, _lastDateTime.time.minute);
         }
         _clockHudLabel->SetText(hudBuf);
     }
@@ -362,10 +543,11 @@ void RomBrowserTopScreenView::VBlank()
         {
             if (hasActualCover)
             {
-                static constexpr s16 POP_INV_SCALE[13] = {
-                    256, 254, 252, 248, 250, 254, 260, 268, 276, 284, 290, 294, 296
+                // Elastic overshoot reveal (~0.84x -> 1.16x -> 0.96x -> 1.00x)
+                static constexpr s16 POP_INV_SCALE[16] = {
+                    256, 254, 250, 245, 240, 232, 224, 220, 228, 242, 260, 280, 294, 304, 310, 314
                 };
-                invScale = POP_INV_SCALE[std::min<u8>(_coverPopFrames, 12)];
+                invScale = POP_INV_SCALE[std::min<u8>(_coverPopFrames, 15)];
             }
             else
             {
@@ -378,7 +560,6 @@ void RomBrowserTopScreenView::VBlank()
         if (hasActualCover)
         {
             floatY = (gSinTable.Sin(static_cast<u16>(_coverAnimFrame * 420)).GetRawValue() * 3) >> 13;
-            sinTilt = (gSinTable.Sin(static_cast<u16>(_coverAnimFrame * 260)).GetRawValue() * 7) >> 12;
         }
 
         const s32 pa = (256 * invScale) >> 8;
@@ -412,5 +593,10 @@ void RomBrowserTopScreenView::VBlank()
     {
         _fileInfoView->UploadIconGraphics();
         _iconGraphicsUploaded = true;
+    }
+    if (_batteryGraphicsDirty)
+    {
+        UploadBatteryIconGraphics();
+        _batteryGraphicsDirty = false;
     }
 }

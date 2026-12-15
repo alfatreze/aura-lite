@@ -33,14 +33,19 @@ private:
 
     struct Palette
     {
+        bool darkMode;
+        u8 accR;
+        u8 accG;
+        u8 accB;
         u16 bg;
-        u16 barBg;
+        u16 glass;
         u16 cardBg;
         u16 selBg;
         u16 border;
         u16 text;
         u16 muted;
         u16 accent;
+        u16 onAccent;
         u16 track;
         u16 gold;
         u16 silver;

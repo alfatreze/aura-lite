@@ -1,0 +1,12 @@
+{
+    "type": "sakura",
+    "name": "Sunset Peach",
+    "description": "Soft golden-hour parchment paired with warm terracotta coral.",
+    "author": "Abel Santos",
+    "primaryColor": {
+        "r": 224,
+        "g": 114,
+        "b": 72
+    },
+    "darkTheme": false
+}

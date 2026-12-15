@@ -1,0 +1,12 @@
+{
+    "type": "sakura",
+    "name": "Lavender Mist",
+    "description": "Cool pastel iris studio theme with crisp violet ink typography.",
+    "author": "Abel Santos",
+    "primaryColor": {
+        "r": 126,
+        "g": 94,
+        "b": 214
+    },
+    "darkTheme": false
+}

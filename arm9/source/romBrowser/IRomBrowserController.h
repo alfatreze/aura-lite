@@ -33,6 +33,8 @@ public:
     virtual void HideCheats() = 0;
     virtual void ShowDisplaySettings() = 0;
     virtual void HideDisplaySettings() = 0;
+    virtual void ShowToolsHub() = 0;
+    virtual void HideToolsHub() = 0;
     virtual void ShowSearch() = 0;
     virtual void HideSearch() = 0;
     virtual void GotoSettingsScreen() = 0;

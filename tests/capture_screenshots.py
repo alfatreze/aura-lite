@@ -435,7 +435,9 @@ def build_rich_sakura_sd(sd_dir: str, theme: str = "sakura", dark_override: int 
     os.makedirs(covers_dir, exist_ok=True)
     for idx, (fname, t12, code, banner, cidx) in enumerate(titles):
         bfs.write_synthetic_nds(os.path.join(roms_dir, fname), t12, code, banner, cidx)
-        write_cover_8bpp_bmp(os.path.join(covers_dir, f"{code}.bmp"), idx)
+        # Keep Neon Rhythm (ANRJ) without BMP cover so CoverFlow demonstrates synthesized DS jewel-case fallback
+        if code != "ANRJ":
+            write_cover_8bpp_bmp(os.path.join(covers_dir, f"{code}.bmp"), idx)
     write_cover_8bpp_bmp(os.path.join(roms_dir, "Demos", "cover.bmp"), 8)
     write_cover_8bpp_bmp(os.path.join(roms_dir, "Homebrew", "cover.bmp"), 9)
 
@@ -481,10 +483,8 @@ def build_rich_sakura_sd(sd_dir: str, theme: str = "sakura", dark_override: int 
 
     d_today = pack_date(2026, 12, 15)
     daily_log = [{"d": pack_date(2026, 12, day), "n": cnt} for day, cnt in [
-        (3, 1), (4, 2), (5, 4), (6, 3), (7, 5), (8, 2), (9, 6), (10, 3), (11, 4), (12, 5), (13, 7), (14, 4), (15, 6)
+        (2, 2), (3, 1), (4, 2), (5, 4), (6, 3), (7, 5), (8, 2), (9, 6), (10, 3), (11, 4), (12, 5), (13, 7), (14, 4), (15, 6)
     ]]
-    # Also seed 2000-01-01 fallback window so chart renders regardless of FreeBIOS RTC year
-    daily_log.append({"d": pack_date(2000, 1, 1), "n": 5})
 
     settings = {
         "language": "english",
@@ -638,21 +638,19 @@ def capture_sakura_screenshots():
             emu.tap(BTN_Y, settle=26)
             emu.save_png(os.path.join(out_dir, "05-game-drawer.png"))
 
-            # 06-cheats-manager (DOWN x3 to Cheats row, then A)
-            emu.tap(BTN_DOWN, settle=10)
+            # 17-drawer-details (Row 7: Details & File › DOWN x7 + A)
+            for _ in range(7):
+                emu.tap(BTN_DOWN, settle=8)
+            emu.tap(BTN_A, settle=20)
+            emu.save_png(os.path.join(out_dir, "17-drawer-details.png"))
+            emu.tap(BTN_B, settle=18)  # B returns from Details -> Main Drawer page (Row 0 Play focused)
+
+            # 06-cheats-manager (Row 2: DOWN x2 -> Cheats, then A)
             emu.tap(BTN_DOWN, settle=10)
             emu.tap(BTN_DOWN, settle=10)
             emu.tap(BTN_A, settle=32)
             emu.save_png(os.path.join(out_dir, "06-cheats-manager.png"))
-
-            # Back out of Cheats (B) -> reopen Drawer (Y) -> Read Manual (DOWN x5 + A)
-            emu.tap(BTN_B, settle=20)
-            emu.tap(BTN_Y, settle=22)
-            for _ in range(5):
-                emu.tap(BTN_DOWN, settle=8)
-            emu.tap(BTN_A, settle=36)
-            emu.save_png(os.path.join(out_dir, "11-text-reader.png"))
-            emu.tap(BTN_B, settle=40)
+            emu.tap(BTN_B, settle=24)
 
             # 07-display-settings (START)
             emu.tap(BTN_START, settle=26)
@@ -664,17 +662,7 @@ def capture_sakura_screenshots():
             emu.save_png(os.path.join(out_dir, "08-search-keyboard.png"))
             emu.tap(BTN_B, settle=24)
 
-            # 09-game-notes (L + X) -> shows Note 01 with 4bpp drawing!
-            emu.tap(BTN_L, BTN_X, hold=5, settle=40)
-            emu.save_png(os.path.join(out_dir, "09-game-notes.png"))
-            emu.tap(BTN_B, settle=40)
-
-            # 10-activity-log (L + A)
-            emu.tap(BTN_L, BTN_A, hold=5, settle=40)
-            emu.save_png(os.path.join(out_dir, "10-activity-log.png"))
-            emu.tap(BTN_B, settle=40)
-
-            # 04-coverflow (1st SELECT from HorizontalIconGrid -> CoverFlow; move right x3 to Electroplankton)
+            # 04-coverflow (1st SELECT -> CoverFlow; move right x3 to Electroplankton)
             emu.tap(BTN_SELECT, settle=36)
             emu.tap(BTN_RIGHT, settle=16)
             emu.tap(BTN_RIGHT, settle=16)
@@ -688,18 +676,60 @@ def capture_sakura_screenshots():
             emu.tap(BTN_DOWN, settle=50)
             emu.save_png(os.path.join(out_dir, "03-banner-list.png"))
 
-            # 12-image-viewer: move down from index 3 (Electroplankton) to Gallery_Sakura_Art.bmp (index 10 or 11)
-            for _ in range(8):
-                emu.tap(BTN_DOWN, settle=8)
-            emu.tap(BTN_A, settle=42)
-            emu.save_png(os.path.join(out_dir, "12-image-viewer.png"))
-            emu.tap(BTN_B, settle=42)
-
-            # Return to HorizontalIconGrid (SELECT x2) and toggle Kiosk Lock (L+R+START)
+            # Return to HorizontalIconGrid (SELECT x2)
             emu.tap(BTN_SELECT, settle=18)
             emu.tap(BTN_SELECT, settle=24)
+
+            # 15-tools-hub (navigate up to AppBar -> button 4 Tools Hub + A)
+            for _ in range(3):
+                emu.tap(BTN_UP, settle=8)
+            for _ in range(5):
+                emu.tap(BTN_RIGHT, settle=8)
+            emu.tap(BTN_LEFT, settle=10)
+            emu.tap(BTN_A, settle=26)
+            emu.save_png(os.path.join(out_dir, "15-tools-hub.png"))
+            emu.tap(BTN_B, settle=24)
+
+            # 14-kiosk-lock (L+R+START -> save -> unlock)
             emu.tap(BTN_L, BTN_R, BTN_START, hold=5, settle=20)
             emu.save_png(os.path.join(out_dir, "14-kiosk-lock.png"))
+            emu.tap(BTN_L, BTN_R, BTN_START, hold=5, settle=20)
+
+            # Process-switching screens (wait 150 frames after B returns to App!)
+            # 16-theme-list (Display Studio -> UP to Themes › -> A)
+            emu.tap(BTN_START, settle=26)
+            emu.tap(BTN_UP, settle=12)
+            emu.tap(BTN_A, settle=115)
+            emu.save_png(os.path.join(out_dir, "16-theme-list.png"))
+            emu.tap(BTN_B, settle=150)
+
+            # 09-game-notes (L + X) -> shows Note 01 with 4bpp drawing!
+            emu.tap(BTN_L, BTN_X, hold=5, settle=50)
+            emu.save_png(os.path.join(out_dir, "09-game-notes.png"))
+            emu.tap(BTN_B, settle=150)
+
+            # 10-activity-log (L + A)
+            emu.tap(BTN_L, BTN_A, hold=5, settle=50)
+            emu.save_png(os.path.join(out_dir, "10-activity-log.png"))
+            emu.tap(BTN_B, settle=150)
+
+            # 11-text-reader (move right to index 3 Electroplankton -> Y -> DOWN x4 Read Manual -> A)
+            emu.tap(BTN_RIGHT, settle=20)
+            emu.tap(BTN_Y, settle=24)
+            for _ in range(4):
+                emu.tap(BTN_DOWN, settle=8)
+            emu.tap(BTN_A, settle=50)
+            emu.save_png(os.path.join(out_dir, "11-text-reader.png"))
+            emu.tap(BTN_B, settle=150)
+
+            # 12-image-viewer (SELECT x2 -> BannerList -> DOWN x11 to Gallery_Sakura_Art.bmp)
+            emu.tap(BTN_SELECT, settle=30)
+            emu.tap(BTN_SELECT, settle=30)
+            for _ in range(11):
+                emu.tap(BTN_DOWN, settle=8)
+            emu.tap(BTN_A, settle=50)
+            emu.save_png(os.path.join(out_dir, "12-image-viewer.png"))
+            emu.tap(BTN_B, settle=60)
         finally:
             emu.close()
 

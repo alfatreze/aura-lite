@@ -5,6 +5,7 @@
 #include <nds/arm9/cache.h>
 #include <libtwl/dma/dmaNitro.h>
 #include "core/mini-printf.h"
+#include "core/StringUtil.h"
 #include "core/math/RgbMixer.h"
 #include "gui/GraphicsContext.h"
 #include "gui/IVramManager.h"
@@ -27,15 +28,16 @@
 namespace
 {
     constexpr int HEADER_ICON_X = 10;
-    constexpr int HEADER_ICON_Y = 6;
+    constexpr int HEADER_ICON_Y = 8;
     constexpr int TITLE_X = 48;
-    constexpr int TITLE_Y = 2;
+    constexpr int TITLE_Y = 8;
     constexpr int META_X = 48;
-    constexpr int META_Y = 18;
+    constexpr int META_Y = 24;
     constexpr int FILENAME_X = 10;
-    constexpr int FILENAME_Y = 34;
+    constexpr int FILENAME_Y = 46;
     constexpr int ACTIONS_X = 8;
     constexpr int ACTIONS_START_Y = 46;
+    constexpr int DETAILS_ACTIONS_START_Y = 66;
     constexpr int ACTIONS_PITCH_Y = 18;
 }
 
@@ -155,6 +157,7 @@ GameContextDrawerView::GameContextDrawerView(
     , _titleLabel(Label2DView::CreateShared(112, 16, 96, fontRepository->GetFont(FontType::Medium10)))
     , _metaLabel(Label2DView::CreateShared(112, 16, 48, fontRepository->GetFont(FontType::Medium7_5)))
     , _fileNameLabel(Label2DView::CreateShared(148, 16, 128, fontRepository->GetFont(FontType::Medium7_5)))
+    , _fontRepository(fontRepository)
 {
     _titleLabel->SetEllipsisStyle(LabelView::EllipsisStyle::Ellipsis);
     _metaLabel->SetEllipsisStyle(LabelView::EllipsisStyle::Ellipsis);
@@ -177,12 +180,12 @@ GameContextDrawerView::GameContextDrawerView(
         }
     }
 
-    bool isFolder = _fileInfo.GetFileType()->GetClassification() == FileTypeClassification::Folder;
-    bool isNds = _fileInfo.GetFileType() == &NdsFileType::sInstance;
-    bool isWrapped = _romBrowserController->IsGameGiftWrapped(_fileInfo);
-    bool kiosk = _romBrowserController->GetAppSettings().kioskMode;
+    _isFolder = _fileInfo.GetFileType()->GetClassification() == FileTypeClassification::Folder;
+    _isNds = _fileInfo.GetFileType() == &NdsFileType::sInstance;
+    _isWrapped = _romBrowserController->IsGameGiftWrapped(_fileInfo);
+    _kiosk = _romBrowserController->GetAppSettings().kioskMode;
 
-    if (isWrapped)
+    if (_isWrapped)
     {
         _titleLabel->SetText("Mystery Gift");
         _fileNameLabel->SetText("Wrapped Title");
@@ -207,9 +210,9 @@ GameContextDrawerView::GameContextDrawerView(
         _fileNameLabel->SetText(_fileInfo.GetFileName());
 
         char metaBuf[48];
-        if (isFolder)
+        if (_isFolder)
         {
-            mini_snprintf(metaBuf, sizeof(metaBuf), "FOLDER");
+            mini_snprintf(metaBuf, sizeof(metaBuf), "Folder");
         }
         else
         {
@@ -228,9 +231,15 @@ GameContextDrawerView::GameContextDrawerView(
             }
 
             if (gameCode && gameCode[0] != 0)
-                mini_snprintf(metaBuf, sizeof(metaBuf), "%.4s - %s", gameCode, sizeBuf);
+            {
+                char codeBuf[5];
+                StringUtil::CopyGameCode4(codeBuf, gameCode, sizeof(codeBuf));
+                mini_snprintf(metaBuf, sizeof(metaBuf), "%s \xC2\xB7 %s", codeBuf, sizeBuf);
+            }
             else
-                mini_snprintf(metaBuf, sizeof(metaBuf), "%s - %s", _fileInfo.GetFileType()->GetShortName(), sizeBuf);
+            {
+                mini_snprintf(metaBuf, sizeof(metaBuf), "%s \xC2\xB7 %s", _fileInfo.GetFileType()->GetShortName(), sizeBuf);
+            }
         }
         _metaLabel->SetText(metaBuf);
 
@@ -241,165 +250,206 @@ GameContextDrawerView::GameContextDrawerView(
         }
     }
 
-    // 0. Launch / Open Folder / Unwrap Gift
+    for (int i = 0; i < MAX_ACTIONS; ++i)
     {
         auto row = ActionRowView::CreateShared(_materialColorScheme, fontRepository);
-        row->SetText(isFolder ? "Open Folder" : (isWrapped ? "Unwrap Gift" : "Launch"));
-        row->SetAction([] (void* arg)
-        {
-            auto* self = static_cast<GameContextDrawerView*>(arg);
-            if (self->_fileInfo.GetFileType()->GetClassification() == FileTypeClassification::Folder)
-                self->_romBrowserController->NavigateToPath(self->_fileInfo.GetFileName());
-            else
-                self->_romBrowserController->LaunchFile(self->_fileInfo);
-        }, this);
         AddChildTail(row.GetPointer());
-        _actionRows[_actionCount++] = std::move(row);
+        _actionRows[i] = std::move(row);
     }
 
-    // 1. Multi-slot Save Selector (NDS only)
-    if (isNds && !kiosk)
+    RebuildActionRows(nullptr);
+    gUiSoundService.Play(UiSound::DrawerSlide);
+}
+
+void GameContextDrawerView::RebuildActionRows(FocusManager* focusManager)
+{
+    _actionCount = 0;
+    _saveSlotRowIdx = -1;
+    _backupRowIdx = -1;
+    _cheatsRowIdx = -1;
+    _favoriteRowIdx = -1;
+    _giftWrapRowIdx = -1;
+    _detailsRowIdx = -1;
+    _deleteRowIdx = -1;
+    _deleteArmed = false;
+
+    for (auto& r : _actionRows)
     {
-        auto row = ActionRowView::CreateShared(_materialColorScheme, fontRepository);
-        _saveSlotRowIdx = _actionCount;
-        row->SetAction([] (void* arg)
-        {
-            auto* self = static_cast<GameContextDrawerView*>(arg);
-            self->_romBrowserController->CycleGameSaveSlot(self->_fileInfo);
-            self->UpdateSaveSlotRow();
-        }, this);
-        AddChildTail(row.GetPointer());
-        _actionRows[_actionCount++] = std::move(row);
+        r->SetIconVramOffset(0xFFFFFFFF);
+        r->SetAccentText(false);
+        r->SetAltAction(nullptr, nullptr);
     }
 
-    // 2. Backup Save (.sav) (NDS only)
-    if (isNds && !kiosk)
+    if (!_detailsMode)
     {
-        auto row = ActionRowView::CreateShared(_materialColorScheme, fontRepository);
-        _backupRowIdx = _actionCount;
-        row->SetText("Backup Save (.sav)");
-        row->SetAction([] (void* arg)
+        // Main clean page
         {
-            auto* self = static_cast<GameContextDrawerView*>(arg);
-            char status[32];
-            self->_romBrowserController->BackupGameSave(self->_fileInfo, status, sizeof(status));
-            self->_actionRows[self->_backupRowIdx]->SetText(status);
-        }, this);
-        AddChildTail(row.GetPointer());
-        _actionRows[_actionCount++] = std::move(row);
-    }
-
-    // 3. Cheats (NDS only: A/Tap opens cheats list, X toggles game cheats on/off)
-    if (isNds && !kiosk)
-    {
-        auto row = ActionRowView::CreateShared(_materialColorScheme, fontRepository);
-        _cheatsRowIdx = _actionCount;
-        row->SetAction([] (void* arg)
-        {
-            auto* self = static_cast<GameContextDrawerView*>(arg);
-            self->_romBrowserController->ShowCheats(self->_fileInfo);
-        }, this);
-        row->SetAltAction([] (void* arg)
-        {
-            auto* self = static_cast<GameContextDrawerView*>(arg);
-            self->_romBrowserController->ToggleGameCheats(self->_fileInfo);
-            self->UpdateCheatsRow();
-        }, this);
-        AddChildTail(row.GetPointer());
-        _actionRows[_actionCount++] = std::move(row);
-    }
-
-    // 4. Favorite toggle (files)
-    if (!isFolder)
-    {
-        auto row = ActionRowView::CreateShared(_materialColorScheme, fontRepository);
-        _favoriteRowIdx = _actionCount;
-        row->SetAction([] (void* arg)
-        {
-            auto* self = static_cast<GameContextDrawerView*>(arg);
-            self->_romBrowserController->ToggleFavorite(self->_fileInfo);
-            self->UpdateFavoriteRowState();
-        }, this);
-        AddChildTail(row.GetPointer());
-        _actionRows[_actionCount++] = std::move(row);
-    }
-
-    // 5. Read Manual (if present) or Game Notes
-    if (_actionCount < MAX_ACTIONS)
-    {
-        bool hasManual = _romBrowserController->HasGameManual(_fileInfo);
-        auto row = ActionRowView::CreateShared(_materialColorScheme, fontRepository);
-        row->SetText(hasManual ? "Read Manual" : "Game Notes");
-        row->SetAction(hasManual
-            ? static_cast<ActionRowView::action_t>([] (void* arg)
+            auto& row = _actionRows[_actionCount++];
+            row->SetText(_isFolder ? "Open Folder" : (_isWrapped ? "Unwrap Gift" : "Play"));
+            row->SetAccentText(true);
+            row->SetAction([] (void* arg)
             {
                 auto* self = static_cast<GameContextDrawerView*>(arg);
-                self->_romBrowserController->OpenGameManual(self->_fileInfo);
-            })
-            : static_cast<ActionRowView::action_t>([] (void* arg)
+                if (self->_fileInfo.GetFileType()->GetClassification() == FileTypeClassification::Folder)
+                    self->_romBrowserController->NavigateToPath(self->_fileInfo.GetFileName());
+                else
+                    self->_romBrowserController->LaunchFile(self->_fileInfo);
+            }, this);
+        }
+
+        if (_isNds && !_kiosk)
+        {
+            _saveSlotRowIdx = _actionCount;
+            auto& row = _actionRows[_actionCount++];
+            row->SetAction([] (void* arg)
             {
                 auto* self = static_cast<GameContextDrawerView*>(arg);
-                self->_romBrowserController->OpenGameNotes(&self->_fileInfo);
-            }), this);
-        AddChildTail(row.GetPointer());
-        _actionRows[_actionCount++] = std::move(row);
-    }
+                self->_romBrowserController->CycleGameSaveSlot(self->_fileInfo);
+                self->UpdateSaveSlotRow();
+            }, this);
+        }
 
-    // 6. 3DS Wrap/Unwrap Gift (non-folder files, non-kiosk)
-    if (!isFolder && !kiosk && _actionCount < MAX_ACTIONS)
-    {
-        auto row = ActionRowView::CreateShared(_materialColorScheme, fontRepository);
-        _giftWrapRowIdx = _actionCount;
-        row->SetText(_romBrowserController->IsGameGiftWrapped(_fileInfo) ? "Unwrap Gift" : "Wrap as Gift");
-        row->SetAction([] (void* arg)
+        if (_isNds && !_kiosk)
         {
-            auto* self = static_cast<GameContextDrawerView*>(arg);
-            self->_romBrowserController->ToggleGameGiftWrap(self->_fileInfo);
-            self->_actionRows[self->_giftWrapRowIdx]->SetText(
-                self->_romBrowserController->IsGameGiftWrapped(self->_fileInfo) ? "Unwrap Gift" : "Wrap as Gift");
-        }, this);
-        AddChildTail(row.GetPointer());
-        _actionRows[_actionCount++] = std::move(row);
-    }
+            _cheatsRowIdx = _actionCount;
+            auto& row = _actionRows[_actionCount++];
+            row->SetAction([] (void* arg)
+            {
+                auto* self = static_cast<GameContextDrawerView*>(arg);
+                self->_romBrowserController->ShowCheats(self->_fileInfo);
+            }, this);
+            row->SetAltAction([] (void* arg)
+            {
+                auto* self = static_cast<GameContextDrawerView*>(arg);
+                self->_romBrowserController->ToggleGameCheats(self->_fileInfo);
+                self->UpdateCheatsRow();
+            }, this);
+        }
 
-    // Display & Themes (for folders / non-NDS)
-    if (!isNds && !kiosk && _actionCount < MAX_ACTIONS)
-    {
-        auto row = ActionRowView::CreateShared(_materialColorScheme, fontRepository);
-        row->SetText("Display & Themes");
-        row->SetAction([] (void* arg)
+        if (!_isFolder)
         {
-            auto* self = static_cast<GameContextDrawerView*>(arg);
-            self->_romBrowserController->ShowDisplaySettings();
-        }, this);
-        AddChildTail(row.GetPointer());
-        _actionRows[_actionCount++] = std::move(row);
-    }
+            _favoriteRowIdx = _actionCount;
+            auto& row = _actionRows[_actionCount++];
+            row->SetAction([] (void* arg)
+            {
+                auto* self = static_cast<GameContextDrawerView*>(arg);
+                self->_romBrowserController->ToggleFavorite(self->_fileInfo);
+                self->UpdateFavoriteRowState();
+            }, this);
+        }
 
-    // 7. Hide from List (with X-alt Safe 2-Tap Delete when single remaining slot, or separate rows if room)
-    if (!kiosk && _actionCount < MAX_ACTIONS)
-    if (!isFolder && !kiosk && _actionCount < MAX_ACTIONS)
-    {
-        bool canDelete = !isFolder && !_fileInfo.IsReadOnly();
-        bool combineHideAndDelete = canDelete && (_actionCount == MAX_ACTIONS - 1);
-        auto row = ActionRowView::CreateShared(_materialColorScheme, fontRepository);
-        if (combineHideAndDelete)
+        if (_actionCount < MAX_ACTIONS)
         {
-            _deleteRowIdx = _actionCount;
-            row->SetText("Hide (X: Delete)");
+            bool hasManual = _romBrowserController->HasGameManual(_fileInfo);
+            auto& row = _actionRows[_actionCount++];
+            row->SetText(hasManual ? "Read Manual" : "Game Notes");
+            row->SetAction(hasManual
+                ? static_cast<ActionRowView::action_t>([] (void* arg)
+                {
+                    auto* self = static_cast<GameContextDrawerView*>(arg);
+                    self->_romBrowserController->OpenGameManual(self->_fileInfo);
+                })
+                : static_cast<ActionRowView::action_t>([] (void* arg)
+                {
+                    auto* self = static_cast<GameContextDrawerView*>(arg);
+                    self->_romBrowserController->OpenGameNotes(&self->_fileInfo);
+                }), this);
+        }
+
+        if (_isNds && !_kiosk && _actionCount < MAX_ACTIONS)
+        {
+            _backupRowIdx = _actionCount;
+            auto& row = _actionRows[_actionCount++];
+            row->SetText("Backup Save (.sav)");
+            row->SetAction([] (void* arg)
+            {
+                auto* self = static_cast<GameContextDrawerView*>(arg);
+                char status[32];
+                self->_romBrowserController->BackupGameSave(self->_fileInfo, status, sizeof(status));
+                self->_actionRows[self->_backupRowIdx]->SetText(status);
+            }, this);
+        }
+
+        if (!_isFolder && !_kiosk && _actionCount < MAX_ACTIONS)
+        {
+            _giftWrapRowIdx = _actionCount;
+            auto& row = _actionRows[_actionCount++];
+            row->SetText(_romBrowserController->IsGameGiftWrapped(_fileInfo) ? "Unwrap Gift" : "Wrap as Gift");
+            row->SetAction([] (void* arg)
+            {
+                auto* self = static_cast<GameContextDrawerView*>(arg);
+                self->_romBrowserController->ToggleGameGiftWrap(self->_fileInfo);
+                self->_actionRows[self->_giftWrapRowIdx]->SetText(
+                    self->_romBrowserController->IsGameGiftWrapped(self->_fileInfo) ? "Unwrap Gift" : "Wrap as Gift");
+            }, this);
+        }
+
+        if (_actionCount < MAX_ACTIONS)
+        {
+            _detailsRowIdx = _actionCount;
+            auto& row = _actionRows[_actionCount++];
+            row->SetText("Details & File \xE2\x80\xBA");
+            row->SetAction([] (void* arg)
+            {
+                auto* self = static_cast<GameContextDrawerView*>(arg);
+                self->_detailsMode = true;
+                gUiSoundService.Play(UiSound::ScrollTick);
+                self->RebuildActionRows(self->_focusManager);
+            }, this);
+        }
+    }
+    else
+    {
+        // On-demand Technical Details & File Management page
+        {
+            auto& row = _actionRows[_actionCount++];
+            row->SetText("< Back to Options");
+            row->SetAccentText(true);
+            row->SetAction([] (void* arg)
+            {
+                auto* self = static_cast<GameContextDrawerView*>(arg);
+                self->_detailsMode = false;
+                gUiSoundService.Play(UiSound::Cancel);
+                self->RebuildActionRows(self->_focusManager);
+            }, this);
+        }
+
+        if (!_isFolder && !_kiosk)
+        {
+            auto& row = _actionRows[_actionCount++];
+            row->SetText("Hide from List");
             row->SetAction([] (void* arg)
             {
                 auto* self = static_cast<GameContextDrawerView*>(arg);
                 self->_romBrowserController->HideFile(self->_fileInfo);
                 self->Close();
             }, this);
-            row->SetAltAction([] (void* arg)
+        }
+
+        if (!_kiosk && _romBrowserController->GetHiddenCount() > 0 && _actionCount < MAX_ACTIONS)
+        {
+            auto& row = _actionRows[_actionCount++];
+            row->SetText("Unhide All Files");
+            row->SetAction([] (void* arg)
+            {
+                auto* self = static_cast<GameContextDrawerView*>(arg);
+                self->_romBrowserController->UnhideAll();
+                self->Close();
+            }, this);
+        }
+
+        if (!_isFolder && !_kiosk && !_fileInfo.IsReadOnly() && _actionCount < MAX_ACTIONS)
+        {
+            _deleteRowIdx = _actionCount;
+            auto& row = _actionRows[_actionCount++];
+            row->SetText("Delete File");
+            row->SetAction([] (void* arg)
             {
                 auto* self = static_cast<GameContextDrawerView*>(arg);
                 if (!self->_deleteArmed)
                 {
                     self->_deleteArmed = true;
-                    self->_actionRows[self->_deleteRowIdx]->SetText("Press X to Delete");
+                    self->_actionRows[self->_deleteRowIdx]->SetText("Tap Again to Delete");
                     self->_actionRows[self->_deleteRowIdx]->SetAccentText(true);
                     gUiSoundService.Play(UiSound::ScrollTick);
                 }
@@ -409,64 +459,13 @@ GameContextDrawerView::GameContextDrawerView(
                 }
             }, this);
         }
-        else
-        {
-            row->SetText("Hide from List");
-            row->SetAction([] (void* arg)
-            {
-                auto* self = static_cast<GameContextDrawerView*>(arg);
-                self->_romBrowserController->HideFile(self->_fileInfo);
-                self->Close();
-            }, this);
-        }
-        AddChildTail(row.GetPointer());
-        _actionRows[_actionCount++] = std::move(row);
-    }
-
-    // Optional Unhide All row if user has hidden items and slot remains
-    if (!kiosk && _romBrowserController->GetHiddenCount() > 0 && _actionCount < MAX_ACTIONS)
-    {
-        auto row = ActionRowView::CreateShared(_materialColorScheme, fontRepository);
-        row->SetText("Unhide All Files");
-        row->SetAction([] (void* arg)
-        {
-            auto* self = static_cast<GameContextDrawerView*>(arg);
-            self->_romBrowserController->UnhideAll();
-            self->Close();
-        }, this);
-        AddChildTail(row.GetPointer());
-        _actionRows[_actionCount++] = std::move(row);
-    }
-
-    // 8. Standalone Safe 2-Tap Delete (when space remains)
-    if (!isFolder && !kiosk && !_fileInfo.IsReadOnly() && _deleteRowIdx < 0 && _actionCount < MAX_ACTIONS)
-    {
-        auto row = ActionRowView::CreateShared(_materialColorScheme, fontRepository);
-        _deleteRowIdx = _actionCount;
-        row->SetText("Delete File");
-        row->SetAction([] (void* arg)
-        {
-            auto* self = static_cast<GameContextDrawerView*>(arg);
-            if (!self->_deleteArmed)
-            {
-                self->_deleteArmed = true;
-                self->_actionRows[self->_deleteRowIdx]->SetText("Tap Again to Delete");
-                self->_actionRows[self->_deleteRowIdx]->SetAccentText(true);
-                gUiSoundService.Play(UiSound::ScrollTick);
-            }
-            else if (self->_romBrowserController->DeleteFile(self->_fileInfo))
-            {
-                self->Close();
-            }
-        }, this);
-        AddChildTail(row.GetPointer());
-        _actionRows[_actionCount++] = std::move(row);
     }
 
     UpdateSaveSlotRow();
     UpdateCheatsRow();
     UpdateFavoriteRowState();
-    gUiSoundService.Play(UiSound::DrawerSlide);
+    if (focusManager && _actionCount > 0)
+        focusManager->Focus(_actionRows[0]);
 }
 
 void GameContextDrawerView::UpdateSaveSlotRow()
@@ -536,8 +535,8 @@ void GameContextDrawerView::InitVram(const VramContext& vramContext)
         alignas(32) u32 pillMid[PILL_BYTES / 4];
         alignas(32) u32 unusedKey[PILL_BYTES / 4];
         RoundedPillTiles::BuildSmallPill16(pillCap, pillMid, unusedKey);
-        dma_ntrCopy32(3, pillCap, objVramManager->GetVramAddress(capOffset), PILL_BYTES);
-        dma_ntrCopy32(3, pillMid, objVramManager->GetVramAddress(midOffset), PILL_BYTES);
+        CopyCpu32ToVram(pillCap, objVramManager->GetVramAddress(capOffset), PILL_BYTES);
+        CopyCpu32ToVram(pillMid, objVramManager->GetVramAddress(midOffset), PILL_BYTES);
 
         _heartOutlineVramOffset = LoadTiles(*objVramManager, smallHeartIconTiles, smallHeartIconTilesLen);
         _heartFilledVramOffset = LoadTiles(*objVramManager, smallHeartIconFilledTiles, smallHeartIconFilledTilesLen);
@@ -554,11 +553,15 @@ void GameContextDrawerView::Update()
 {
     _titleLabel->SetPosition(_position.x + TITLE_X, TITLE_Y);
     _metaLabel->SetPosition(_position.x + META_X, META_Y);
-    _fileNameLabel->SetPosition(_position.x + FILENAME_X, FILENAME_Y);
+    _fileNameLabel->SetPosition(_position.x + FILENAME_X, _detailsMode ? FILENAME_Y : 208);
 
-    for (int i = 0; i < _actionCount; i++)
+    int startY = _detailsMode ? DETAILS_ACTIONS_START_Y : ACTIONS_START_Y;
+    for (int i = 0; i < MAX_ACTIONS; i++)
     {
-        _actionRows[i]->SetPosition(_position.x + ACTIONS_X, ACTIONS_START_Y + i * ACTIONS_PITCH_Y);
+        if (i < _actionCount)
+            _actionRows[i]->SetPosition(_position.x + ACTIONS_X, startY + i * ACTIONS_PITCH_Y);
+        else
+            _actionRows[i]->SetPosition(_position.x + ACTIONS_X, 208);
     }
 
     if (_icon)
@@ -583,7 +586,13 @@ void GameContextDrawerView::Draw(GraphicsContext& graphicsContext)
         _fileNameLabel->SetBackgroundColor(backColor);
         _fileNameLabel->SetForegroundColor(_materialColorScheme->onSurfaceVariant);
 
-        DialogView::Draw(graphicsContext);
+        _titleLabel->Draw(graphicsContext);
+        _metaLabel->Draw(graphicsContext);
+        if (_detailsMode)
+            _fileNameLabel->Draw(graphicsContext);
+
+        for (int i = 0; i < _actionCount; i++)
+            _actionRows[i]->Draw(graphicsContext);
 
         if (_icon && graphicsContext.IsVisible(Rectangle(_position.x + HEADER_ICON_X, HEADER_ICON_Y, 32, 32)))
         {
@@ -601,10 +610,29 @@ void GameContextDrawerView::VBlank()
 
 void GameContextDrawerView::Focus(FocusManager& focusManager)
 {
+    _focusManager = &focusManager;
     if (_actionCount > 0)
         focusManager.Focus(_actionRows[0]);
     else
         focusManager.Focus(SharedFromThis());
+}
+
+bool GameContextDrawerView::HandleInput(const InputProvider& inputProvider, FocusManager& focusManager)
+{
+    if (inputProvider.Triggered(InputKey::B) && _detailsMode)
+    {
+        _detailsMode = false;
+        gUiSoundService.Play(UiSound::Cancel);
+        RebuildActionRows(&focusManager);
+        return true;
+    }
+    if (inputProvider.Triggered(InputKey::B | InputKey::Y | InputKey::DpadRight))
+    {
+        gUiSoundService.Play(UiSound::Cancel);
+        Close();
+        return true;
+    }
+    return false;
 }
 
 SharedPtr<View> GameContextDrawerView::MoveFocus(
@@ -629,18 +657,6 @@ SharedPtr<View> GameContextDrawerView::MoveFocus(
         }
     }
     return nullptr;
-}
-
-bool GameContextDrawerView::HandleInput(const InputProvider& inputProvider, FocusManager& focusManager)
-{
-    (void)focusManager;
-    if (inputProvider.Triggered(InputKey::B | InputKey::Y | InputKey::DpadRight))
-    {
-        gUiSoundService.Play(UiSound::Cancel);
-        Close();
-        return true;
-    }
-    return false;
 }
 
 void GameContextDrawerView::HandlePenDown(const Point& touchPoint, FocusManager& focusManager)

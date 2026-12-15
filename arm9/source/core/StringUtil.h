@@ -33,4 +33,7 @@ public:
     /// @brief Strips scene numbers, trailing region/revision tags, and file extension
     ///        for cleaner ROM list presentation without losing fallback identity.
     static u32 CleanRomDisplayName(char* dst, const char* fileName, u32 dstLength);
+
+    /// @brief Extracts up to 4 game-code characters safely without mini_printf %.4s precision issues.
+    static u32 CopyGameCode4(char* dst, const char* gameCode, u32 dstLength);
 };

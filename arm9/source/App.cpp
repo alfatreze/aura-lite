@@ -27,6 +27,7 @@
 #include "romBrowser/views/GameContextDrawerView.h"
 #include "romBrowser/views/cheats/CheatsBottomSheetView.h"
 #include "romBrowser/views/DisplaySettingsBottomSheetView.h"
+#include "romBrowser/views/ToolsHubDialogView.h"
 #include "romBrowser/views/SearchKeyboardDialogView.h"
 #include "bgm/AudioStreamPlayer.h"
 #include "bgm/BgmService.h"
@@ -172,7 +173,7 @@ void App::LoadTheme()
             if (dir.Open("/_pico/themes") == FR_OK)
             {
                 FILINFO fi;
-                while (themes.size() < 16 && dir.Read(&fi) == FR_OK && fi.fname[0] != 0)
+                while (themes.size() < 64 && dir.Read(&fi) == FR_OK && fi.fname[0] != 0)
                 {
                     if ((fi.fattrib & AM_DIR) == 0 || fi.fname[0] == '.')
                         continue;
@@ -246,7 +247,9 @@ void App::Run()
             _romBrowserController.GetRomBrowserDisplaySettings().layout),
         _theme->GetThemeFileIconFactory(),
         _theme->GetRomBrowserViewFactory(),
-        &_vblankTextureLoader);
+        &_vblankTextureLoader,
+        &_theme->GetMaterialColorScheme(),
+        _theme->GetFontRepository());
     _romBrowserBottomScreenView->SetBgmService(&_bgmService);
     _romBrowserBottomScreenView->SetFocusManager(&_focusManager);
     _romBrowserBottomScreenView->InitVram(_mainVramContext);
@@ -421,6 +424,16 @@ void App::HandleTrigger(RomBrowserStateTrigger trigger, RomBrowserState newState
             HandleHideDisplaySettingsTrigger();
             break;
         }
+        case RomBrowserStateTrigger::ShowToolsHub:
+        {
+            HandleShowToolsHubTrigger();
+            break;
+        }
+        case RomBrowserStateTrigger::HideToolsHub:
+        {
+            HandleHideToolsHubTrigger();
+            break;
+        }
         case RomBrowserStateTrigger::Navigate:
         {
             if (_dialogPresenter.IsBottomSheetVisible())
@@ -505,6 +518,25 @@ void App::HandleHideDisplaySettingsTrigger()
         _romBrowserBottomScreenView->Focus(_focusManager);
 }
 
+void App::HandleShowToolsHubTrigger()
+{
+    auto toolsDialog = ToolsHubDialogView::CreateShared(
+        &_romBrowserController, &_theme->GetMaterialColorScheme(), _theme->GetFontRepository());
+    toolsDialog->SetRandomGameCallback([] (void* arg)
+    {
+        auto* self = static_cast<App*>(arg);
+        self->_romBrowserBottomScreenViewModel.GetRomBrowserAppBarViewModel()->TriggerRandomGame();
+    }, this);
+    _dialogPresenter.ShowDialog(std::move(toolsDialog));
+}
+
+void App::HandleHideToolsHubTrigger()
+{
+    _dialogPresenter.CloseDialog();
+    if (!_dialogPresenter.GetOldFocus())
+        _romBrowserBottomScreenView->Focus(_focusManager);
+}
+
 void App::HandleNavigateTrigger()
 {
     if (!_romBrowserBottomScreenView->IsAppBarFocused(_focusManager))
@@ -541,7 +573,9 @@ void App::HandleChangeDisplayModeTrigger(RomBrowserState newState)
         displayMode,
         _theme->GetThemeFileIconFactory(),
         _theme->GetRomBrowserViewFactory(),
-        &_vblankTextureLoader);
+        &_vblankTextureLoader,
+        &_theme->GetMaterialColorScheme(),
+        _theme->GetFontRepository());
     _romBrowserBottomScreenView->SetBgmService(&_bgmService);
     _romBrowserBottomScreenView->SetFocusManager(&_focusManager);
     _romBrowserBottomScreenView->InitVram(_mainVramContext);
@@ -566,6 +600,10 @@ void App::Update()
     if (_romBrowserController.ConsumeThemeUpdatePending())
     {
         ApplySakuraThemeCustomization(true);
+    }
+    if (_romBrowserController.ConsumeUnwrapBurstPending() && _bottomBackground)
+    {
+        _bottomBackground->TriggerUnwrapBurst(128, 96);
     }
     auto curState = stateMachine.GetCurrentState();
     if (_changeDisplayMode)

@@ -7,7 +7,7 @@ public:
     static const RomBrowserHorizontalCoverFlowDisplayMode sInstance;
 
     bool IsVertical() const override { return false; }
-    bool ShowCoverOnTopScreen() const override { return false; }
+    bool ShowCoverOnTopScreen() const override { return true; }
 
     SharedPtr<AppBarView> CreateAppBarView(const IRomBrowserViewFactory* romBrowserViewFactory,
         int startButtonCount, int endButtonCount) const override

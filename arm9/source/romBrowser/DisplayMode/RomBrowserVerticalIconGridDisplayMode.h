@@ -19,9 +19,9 @@ public:
 
     SharedPtr<RecyclerViewBase> CreateRecyclerView(const IRomBrowserViewFactory* romBrowserViewFactory) const override
     {
-        auto recyclerView = RecyclerView::CreateShared(42, 0, 256 - 42, 192, RecyclerView::Mode::VerticalGrid);
-        recyclerView->SetPadding(0, 3);
-        recyclerView->SetItemSpacing(9, 3);
+        auto recyclerView = RecyclerView::CreateShared(40, 2, 256 - 40, 162, RecyclerView::Mode::VerticalGrid);
+        recyclerView->SetPadding(0, 4);
+        recyclerView->SetItemSpacing(8, 4);
         return recyclerView;
     }
 

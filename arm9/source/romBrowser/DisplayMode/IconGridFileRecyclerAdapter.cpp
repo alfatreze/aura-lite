@@ -32,6 +32,7 @@ TaskResult<void> IconGridFileRecyclerAdapter::BindView(SharedPtr<View> view, int
     auto iconGridItemView = static_cast<IconGridItemView*>(view.GetPointer());
     iconGridItemView->GetViewModel().SetIndex(index);
     const auto& fileInfo = _fileInfoManager->GetItem(index);
+    iconGridItemView->SetFavorite(_romBrowserController && _romBrowserController->IsFavorite(fileInfo));
     std::unique_ptr<FileIcon> icon;
     if (_romBrowserController && _romBrowserController->IsGameGiftWrapped(fileInfo))
     {

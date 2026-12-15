@@ -35,15 +35,12 @@ protected:
     void Close() override;
 
 private:
-    static constexpr int CHIP_COUNT = 12;
+    static constexpr int CHIP_COUNT = 9;
 
     DisplaySettingsViewModel* _viewModel;
 
     SharedPtr<Label2DView> _titleLabel;
-    SharedPtr<IconButton2DView> _slot2Button;
-    SharedPtr<IconButton2DView> _notesButton;
-    SharedPtr<IconButton2DView> _activityButton;
-    SharedPtr<IconButton2DView> _themeButton;
+    SharedPtr<Label2DView> _themesPillLabel;
     SharedPtr<Label2DView> _layoutLabel;
     SharedPtr<Label2DView> _sortingLabel;
 
@@ -52,11 +49,10 @@ private:
     std::array<SharedPtr<Label2DView>, CHIP_COUNT> _chipLabels;
 
     const MaterialColorScheme* _materialColorScheme;
-    bool _hasSlot2Gba = false;
-    u8 _brightness = 2;
-    u8 _maxBrightness = 3;
     int _focusedChip = -1;
     int _pressedChip = -1;
+    bool _themesPressed = false;
+    bool _themesFocused = false;
     u32 _chipCapVramOffset = 0;
     u32 _chipMidVramOffset = 0;
     u32 _chipRefreshSig = 0xFFFFFFFF;
@@ -67,6 +63,7 @@ private:
     DisplaySettingsBottomSheetView(DisplaySettingsViewModel* viewModel,
         const MaterialColorScheme* materialColorScheme, const IFontRepository* fontRepository);
 
+    Rectangle GetThemesButtonRect() const;
     Rectangle GetChipRect(int idx) const;
     int HitTestChip(const Point& p) const;
     void ActivateChip(int idx);

@@ -9,21 +9,69 @@
 #include "themes/material/MaterialColorScheme.h"
 #include "romBrowser/FileType/FileCover.h"
 #include "core/math/SinTable.h"
+#include "core/math/RgbMixer.h"
 #include "carouselMask.h"
 #include "animation/Interpolator.h"
 #include "gui/input/InputProvider.h"
 #include "bgm/UiSoundService.h"
+#include "MaterialCoverView.h"
 #include "CarouselRecyclerView.h"
 
-#define COVER_SPACING           4
-#define Y_OFFSET                56
-#define CORNER_RADIUS           18
-#define SELECTED_COVER_WIDTH    COVER_WIDTH
-#define SELECTED_COVER_X        46
-#define NEXT_COVER_WIDTH        54
-#define NEXT_COVER_X            (SELECTED_COVER_X + SELECTED_COVER_WIDTH + COVER_SPACING)
-#define SMALL_COVER_WIDTH       36
-#define HORIZONTAL_PADDING      6
+namespace
+{
+    // Centered 5-box DS retail case CoverFlow sitting cleanly inside y=34..164
+    constexpr int CENTER_X      = 128;
+    constexpr int CENTER_Y      = 98;
+    constexpr int W_CENTER      = 88;  // ~10:9 square DS case
+    constexpr int H_CENTER      = 80;
+    constexpr int W_NEAR        = 70;
+    constexpr int H_NEAR        = 64;
+    constexpr int DX_NEAR       = 56;
+    constexpr int W_FAR         = 54;
+    constexpr int H_FAR         = 50;
+    constexpr int DX_FAR        = 98;
+    constexpr int DX_BEYOND     = 44;
+
+    void drawCoverBorder(int x, int y, int w, int h, const Rgb<5, 5, 5>& borderCol, const Rgb<5, 5, 5>& innerCol, bool focused)
+    {
+        Gx::TexImageParam(0, false, false, false, false, GX_TEXSIZE_8,
+            GX_TEXSIZE_8, GX_TEXFMT_NONE, false, GX_TEXGEN_NONE);
+
+        auto emitQ = [](int x0, int y0, int x1, int y1, s16 z, const Rgb<5, 5, 5>& col, u8 alpha, u32 polyId)
+        {
+            Gx::PolygonAttr(GX_LIGHTMASK_NONE, GX_POLYGON_MODE_MODULATE, GX_DISPLAY_MODE_FRONT,
+                false, false, false, GX_DEPTH_FUNC_LESS, false, alpha, polyId);
+            Gx::Begin(GX_PRIMITIVE_QUAD);
+            Gx::Color(col);
+            gx_vtx16(static_cast<s16>(x0 << 6), static_cast<s16>(y0 << 3), static_cast<s16>(z << 6));
+            gx_vtx16(static_cast<s16>(x0 << 6), static_cast<s16>(y1 << 3), static_cast<s16>(z << 6));
+            gx_vtx16(static_cast<s16>(x1 << 6), static_cast<s16>(y1 << 3), static_cast<s16>(z << 6));
+            gx_vtx16(static_cast<s16>(x1 << 6), static_cast<s16>(y0 << 3), static_cast<s16>(z << 6));
+            Gx::End();
+        };
+
+        // Backdrop card rectangle (ensures clean Z depth before cover quad renders)
+        emitQ(x, y, x + w, y + h, 0, innerCol, 31, 0);
+
+        if (focused)
+        {
+            // Tight luminous accent ring around center DS box
+            emitQ(x - 2, y - 2, x + w + 2, y, 0, borderCol, 30, 62);
+            emitQ(x - 2, y + h, x + w + 2, y + h + 2, 0, borderCol, 30, 62);
+            emitQ(x - 2, y, x, y + h, 0, borderCol, 30, 62);
+            emitQ(x + w, y, x + w + 2, y + h, 0, borderCol, 30, 62);
+        }
+        else
+        {
+            // Subtle 1px frame around flanking boxes
+            emitQ(x - 1, y - 1, x + w + 1, y, 0, borderCol, 16, 61);
+            emitQ(x - 1, y + h, x + w + 1, y + h + 1, 0, borderCol, 16, 61);
+            emitQ(x - 1, y, x, y + h, 0, borderCol, 16, 61);
+            emitQ(x + w, y, x + w + 1, y + h, 0, borderCol, 16, 61);
+        }
+        Gx::Color(31, 31, 31);
+    }
+}
 
 u32 CarouselRecyclerView::sMaskTextureVramOffset;
 
@@ -46,8 +94,8 @@ void CarouselRecyclerView::Update()
 
     _scrollAnimator.Update();
 
-    int rangeStartIndex = _scrollAnimator.GetValue().Int() - 4;
-    int rangeEndIndex = _scrollAnimator.GetValue().Int() + 1 + 4;
+    int rangeStartIndex = _scrollAnimator.GetValue().Int() - 3;
+    int rangeEndIndex = _scrollAnimator.GetValue().Int() + 1 + 3;
     rangeStartIndex = std::clamp(rangeStartIndex, 0, (int)_itemCount - 1);
     rangeEndIndex = std::clamp(rangeEndIndex, 0, (int)_itemCount);
 
@@ -78,110 +126,40 @@ void CarouselRecyclerView::Update()
 
 void CarouselRecyclerView::Draw(GraphicsContext& graphicsContext)
 {
+    const Rgb<5, 5, 5> focusRingCol(_materialColorScheme->primary);
+    const Rgb<5, 5, 5> dimRingCol(RgbMixer::Lerp(_materialColorScheme->inverseOnSurface, _materialColorScheme->onSurface, 26, 100));
+    const Rgb<5, 5, 5> cardBacking(_materialColorScheme->surfaceBright);
+    fix32<12> scrollVal = _scrollAnimator.GetValue();
+
     for (u32 i = _viewPoolFreeCount; i < _viewPool.size(); i++)
     {
-        fix32<12> x = (_viewPoolEx[i].xPosition + 0.5).Int();
-        fix32<12> width = (_viewPoolEx[i].width + 0.5).Int();
-        fix32<12> left = x;
-        if (left < HORIZONTAL_PADDING)
-        {
-            left = HORIZONTAL_PADDING;
-        }
-        fix32<12> right = x + width;
-        if (right > (256 - HORIZONTAL_PADDING))
-        {
-            right = 256 - HORIZONTAL_PADDING;
-        }
-        if (left != right)
-        {
-            graphicsContext.SetPolygonId(i);
-            Gx::MtxIdentity();
-            Gx::MtxTranslate(0, 0, fix32<12>(-5 - std::abs(GetSelectedItem() - _viewPool[i].itemIdx)) / 64);
-            RenderCoverMask(graphicsContext, left, right);
+        int x = (_viewPoolEx[i].xPosition + 0.5).Int();
+        int y = (_viewPoolEx[i].yPosition + 0.5).Int();
+        int w = (_viewPoolEx[i].width + 0.5).Int();
+        int h = (_viewPoolEx[i].height + 0.5).Int();
 
-            // Render cover
-            _viewPool[i].view->SetPosition((x - ((COVER_WIDTH - width) / 2) + 0.5).Int(), Y_OFFSET);
-            _viewPool[i].view->Draw(graphicsContext);
+        if (x + w <= 0 || x >= 256 || w <= 4 || h <= 4)
+            continue;
 
-            RenderRoundedCorners(graphicsContext, x, width);
-        }
+        fix32<12> dist = (_viewPool[i].itemIdx - scrollVal).Abs();
+        bool isCenter = (dist < fix32<12>(0.35));
+        s16 zDepth = static_cast<s16>(-4 - (dist * 8).Int());
+
+        graphicsContext.SetPolygonId(i);
+        Gx::MtxIdentity();
+        Gx::MtxTranslate(0, 0, fix32<12>(zDepth) / 64);
+
+        drawCoverBorder(x, y, w, h, isCenter ? focusRingCol : dimRingCol, cardBacking, isCenter);
+
+        Gx::MtxIdentity();
+        Gx::MtxTranslate(0, 0, fix32<12>(zDepth) / 64);
+        auto* coverView = static_cast<MaterialCoverView*>(_viewPool[i].view.GetPointer());
+        coverView->SetPosition(x, y);
+        coverView->SetRenderBox(w, h, _viewPoolEx[i].tint);
+        coverView->Draw(graphicsContext);
     }
 
     Gx::MtxIdentity();
-}
-
-void CarouselRecyclerView::RenderCoverMask(GraphicsContext& graphicsContext, fix32<12> left, fix32<12> right) const
-{
-    Gx::PolygonAttr(GX_LIGHTMASK_NONE, GX_POLYGON_MODE_MODULATE, GX_DISPLAY_MODE_FRONT,
-        false, false, false, GX_DEPTH_FUNC_LESS, false, 31, 0);
-    Gx::TexImageParam((128 * 1024) >> 3, false, false, false, false, GX_TEXSIZE_8,
-        GX_TEXSIZE_8, GX_TEXFMT_PLTT16, false, GX_TEXGEN_NONE);
-    graphicsContext.GetRgb6Palette()->ApplyColor(Rgb<6, 6, 6>(_materialColorScheme->surfaceBright));
-    Gx::TexCoord(0, 0);
-    Gx::Begin(GX_PRIMITIVE_QUAD);
-    {
-        REG_GX_VTX_16 = GX_VTX_PACK((left / 64).GetRawValue(), Y_OFFSET << 3);
-        REG_GX_VTX_16 = 0;
-        REG_GX_VTX_XY = GX_VTX_PACK((left / 64).GetRawValue(), (Y_OFFSET + COVER_HEIGHT) << 3);
-        REG_GX_VTX_XY = GX_VTX_PACK((right / 64).GetRawValue(), (Y_OFFSET + COVER_HEIGHT) << 3);
-        REG_GX_VTX_XY = GX_VTX_PACK((right / 64).GetRawValue(), Y_OFFSET << 3);
-    }
-    Gx::End();
-}
-
-void CarouselRecyclerView::RenderRoundedCorners(GraphicsContext& graphicsContext, fix32<12> x, fix32<12> width) const
-{
-    Gx::PolygonAttr(GX_LIGHTMASK_NONE, GX_POLYGON_MODE_MODULATE, GX_DISPLAY_MODE_FRONT,
-        false, false, false, GX_DEPTH_FUNC_EQUAL, false, 31, 0);
-    Gx::TexImageParam(sMaskTextureVramOffset >> 3, true, true, true, true, GX_TEXSIZE_32,
-        GX_TEXSIZE_32, GX_TEXFMT_A5I3, false, GX_TEXGEN_NONE);
-
-    graphicsContext.GetRgb6Palette()->ApplyColor(Rgb<6, 6, 6>(_materialColorScheme->inverseOnSurface));
-    Gx::Begin(GX_PRIMITIVE_QUAD);
-    // top-left
-    Gx::TexCoord(0, 0);
-    REG_GX_VTX_16 = GX_VTX_PACK((x / 64).GetRawValue(), Y_OFFSET << 3);
-    REG_GX_VTX_16 = 0;
-    Gx::TexCoord(0, CORNER_RADIUS);
-    REG_GX_VTX_XY = GX_VTX_PACK((x / 64).GetRawValue(), (Y_OFFSET + CORNER_RADIUS) << 3);
-    Gx::TexCoord(CORNER_RADIUS, CORNER_RADIUS);
-    REG_GX_VTX_XY = GX_VTX_PACK(((x + CORNER_RADIUS) / 64).GetRawValue(), (Y_OFFSET + CORNER_RADIUS) << 3);
-    Gx::TexCoord(CORNER_RADIUS, 0);
-    REG_GX_VTX_XY = GX_VTX_PACK(((x + CORNER_RADIUS) / 64).GetRawValue(), Y_OFFSET << 3);
-
-    // top-right
-    Gx::TexCoord(-CORNER_RADIUS, 0);
-    REG_GX_VTX_16 = GX_VTX_PACK(((x + width - CORNER_RADIUS) / 64).GetRawValue(), Y_OFFSET << 3);
-    REG_GX_VTX_16 = 0;
-    Gx::TexCoord(-CORNER_RADIUS, CORNER_RADIUS);
-    REG_GX_VTX_XY = GX_VTX_PACK(((x + width - CORNER_RADIUS) / 64).GetRawValue(), (Y_OFFSET + CORNER_RADIUS) << 3);
-    Gx::TexCoord(0, CORNER_RADIUS);
-    REG_GX_VTX_XY = GX_VTX_PACK(((x + width) / 64).GetRawValue(), (Y_OFFSET + CORNER_RADIUS) << 3);
-    Gx::TexCoord(0, 0);
-    REG_GX_VTX_XY = GX_VTX_PACK(((x + width) / 64).GetRawValue(), Y_OFFSET << 3);
-
-    // bottom-left
-    Gx::TexCoord(0, -CORNER_RADIUS);
-    REG_GX_VTX_16 = GX_VTX_PACK((x / 64).GetRawValue(), (Y_OFFSET + COVER_HEIGHT - CORNER_RADIUS) << 3);
-    REG_GX_VTX_16 = 0;
-    Gx::TexCoord(0, 0);
-    REG_GX_VTX_XY = GX_VTX_PACK((x / 64).GetRawValue(), (Y_OFFSET + COVER_HEIGHT) << 3);
-    Gx::TexCoord(CORNER_RADIUS, 0);
-    REG_GX_VTX_XY = GX_VTX_PACK(((x + CORNER_RADIUS) / 64).GetRawValue(), (Y_OFFSET + COVER_HEIGHT) << 3);
-    Gx::TexCoord(CORNER_RADIUS, -CORNER_RADIUS);
-    REG_GX_VTX_XY = GX_VTX_PACK(((x + CORNER_RADIUS) / 64).GetRawValue(), (Y_OFFSET + COVER_HEIGHT - CORNER_RADIUS) << 3);
-
-    // bottom-right
-    Gx::TexCoord(-CORNER_RADIUS, -CORNER_RADIUS);
-    REG_GX_VTX_16 = GX_VTX_PACK(((x + width - CORNER_RADIUS) / 64).GetRawValue(), (Y_OFFSET + COVER_HEIGHT - CORNER_RADIUS) << 3);
-    REG_GX_VTX_16 = 0;
-    Gx::TexCoord(-CORNER_RADIUS, 0);
-    REG_GX_VTX_XY = GX_VTX_PACK(((x + width - CORNER_RADIUS) / 64).GetRawValue(), (Y_OFFSET + COVER_HEIGHT) << 3);
-    Gx::TexCoord(0, 0);
-    REG_GX_VTX_XY = GX_VTX_PACK(((x + width) / 64).GetRawValue(), (Y_OFFSET + COVER_HEIGHT) << 3);
-    Gx::TexCoord(0, -CORNER_RADIUS);
-    REG_GX_VTX_XY = GX_VTX_PACK(((x + width) / 64).GetRawValue(), (Y_OFFSET + COVER_HEIGHT - CORNER_RADIUS) << 3);
-    Gx::End();
 }
 
 bool CarouselRecyclerView::HandleInput(const InputProvider& inputProvider, FocusManager& focusManager)
@@ -213,8 +191,11 @@ void CarouselRecyclerView::HandlePenDown(const Point& touchPoint, FocusManager& 
 
         for (u32 i = _viewPoolFreeCount; i < _viewPool.size(); i++)
         {
-            auto bounds = _viewPool[i].view->GetBounds();
-            bounds = Rectangle(_viewPoolEx[i].xPosition.Int(), bounds.GetTop(), _viewPoolEx[i].width.Int(), bounds.GetHeight());
+            Rectangle bounds(
+                _viewPoolEx[i].xPosition.Int(),
+                _viewPoolEx[i].yPosition.Int(),
+                _viewPoolEx[i].width.Int(),
+                _viewPoolEx[i].height.Int());
             if (bounds.Contains(touchPoint))
             {
                 _viewPool[i].view->HandlePenDown(touchPoint, focusManager);
@@ -344,37 +325,44 @@ void CarouselRecyclerView::UpdateItemPosition(int viewPoolIndex)
 {
     auto& item = _viewPool[viewPoolIndex];
     auto& itemEx = _viewPoolEx[viewPoolIndex];
-    int itemIndex = item.itemIdx;
-    fix32<12> absOffsetFromCenter = (itemIndex - _scrollAnimator.GetValue()).Abs();
-    fix32<12> initialOffsetFromCenter = absOffsetFromCenter.Clamp(0, 1);
-    fix32<12> initialOffsetFromNext = (absOffsetFromCenter - 1).Clamp(0, 1);
+    fix32<12> rel = fix32<12>(item.itemIdx) - _scrollAnimator.GetValue();
+    fix32<12> absRel = rel.Abs();
+    fix32<12> sign = (rel < 0) ? fix32<12>(-1) : fix32<12>(1);
 
-    fix32<12> x;
+    fix32<12> cxOffset;
     fix32<12> width;
-    if (itemIndex < _scrollAnimator.GetValue())
+    fix32<12> height;
+    int tint = 31;
+
+    if (absRel <= 1)
     {
-        // everything before selected
-        x = SELECTED_COVER_X - (SMALL_COVER_WIDTH + COVER_SPACING) * absOffsetFromCenter;
-        width = Interpolator::InterpolateLinear<fix32<12>>(SELECTED_COVER_WIDTH, SMALL_COVER_WIDTH, initialOffsetFromCenter);
+        fix32<12> t = absRel;
+        cxOffset = sign * Interpolator::InterpolateLinear<fix32<12>>(0, DX_NEAR, t);
+        width = Interpolator::InterpolateLinear<fix32<12>>(W_CENTER, W_NEAR, t);
+        height = Interpolator::InterpolateLinear<fix32<12>>(H_CENTER, H_NEAR, t);
+        tint = 31 - ((t * 6).Int());
     }
-    else if (initialOffsetFromCenter < 1)
+    else if (absRel <= 2)
     {
-        // from selected to next
-        x = Interpolator::InterpolateLinear<fix32<12>>(SELECTED_COVER_X, NEXT_COVER_X, initialOffsetFromCenter);
-        width = Interpolator::InterpolateLinear<fix32<12>>(SELECTED_COVER_WIDTH, NEXT_COVER_WIDTH, initialOffsetFromCenter);
+        fix32<12> t = absRel - 1;
+        cxOffset = sign * Interpolator::InterpolateLinear<fix32<12>>(DX_NEAR, DX_FAR, t);
+        width = Interpolator::InterpolateLinear<fix32<12>>(W_NEAR, W_FAR, t);
+        height = Interpolator::InterpolateLinear<fix32<12>>(H_NEAR, H_FAR, t);
+        tint = 25 - ((t * 6).Int());
     }
     else
     {
-        // everything after next
-        x = NEXT_COVER_X
-            + Interpolator::InterpolateLinear<fix32<12>>(0, NEXT_COVER_WIDTH + COVER_SPACING, initialOffsetFromNext);
-        if (absOffsetFromCenter - 2 > 0)
-        {
-            x = x + (SMALL_COVER_WIDTH + COVER_SPACING) * (absOffsetFromCenter - 2);
-        }
-        width = Interpolator::InterpolateLinear<fix32<12>>(NEXT_COVER_WIDTH, SMALL_COVER_WIDTH, initialOffsetFromNext);
+        fix32<12> beyond = absRel - 2;
+        cxOffset = sign * (fix32<12>(DX_FAR) + beyond * DX_BEYOND);
+        width = W_FAR;
+        height = H_FAR;
+        tint = 18;
     }
 
-    itemEx.xPosition = x;
+    fix32<12> cx = fix32<12>(CENTER_X) + cxOffset;
+    itemEx.xPosition = cx - (width / 2);
+    itemEx.yPosition = fix32<12>(CENTER_Y) - (height / 2);
     itemEx.width = width;
+    itemEx.height = height;
+    itemEx.tint = static_cast<u8>(std::clamp(tint, 16, 31));
 }

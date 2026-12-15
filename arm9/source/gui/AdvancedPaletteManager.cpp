@@ -227,26 +227,36 @@ void AdvancedPaletteManagerBase::CreateScheme(const PaletteRow* rows, SchemeEntr
 
 void AdvancedPaletteManagerBase::VCount()
 {
-    while (_curSchemeEntry->endMarker != 0)
+    while (true)
     {
-        struct palette_row_t
+        while (_curSchemeEntry->endMarker != 0)
         {
-            u32 data[8];
-        };
-        *(palette_row_t*)_curSchemeEntry->dst = *(palette_row_t*)_curSchemeEntry->src;
+            struct palette_row_t
+            {
+                u32 data[8];
+            };
+            *(palette_row_t*)_curSchemeEntry->dst = *(palette_row_t*)_curSchemeEntry->src;
 
-        _curSchemeEntry++;
-    }
+            _curSchemeEntry++;
+        }
 
-    if (_curSchemeEntry->nextVCount == 0)
-    {
-        gfx_setVCountMatchIrqEnabled(false);
-    }
-    else
-    {
-        // LOG_DEBUG("vcount %d\n", _curSchemeEntry->nextVCount);
-        gfx_setVCountMatchLine(_curSchemeEntry->nextVCount);
+        u32 nextVCount = _curSchemeEntry->nextVCount;
+        if (nextVCount == 0)
+        {
+            gfx_setVCountMatchIrqEnabled(false);
+            return;
+        }
+
+        u32 curLine = gfx_getVCount();
+        if (curLine < 192 && nextVCount <= curLine + 1)
+        {
+            _curSchemeEntry++;
+            continue;
+        }
+
+        gfx_setVCountMatchLine(nextVCount);
         gfx_setVCountMatchIrqEnabled(true);
         _curSchemeEntry++;
+        return;
     }
 }

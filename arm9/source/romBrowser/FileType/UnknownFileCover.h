@@ -1,11 +1,14 @@
 #pragma once
-#include "unknownCover.h"
 #include "StaticFileCover.h"
 
-/// @brief Fallback question mark cover.
+/// @brief Clean procedural DS jewel-case cover rendered when no box-art BMP exists.
 class UnknownFileCover : public StaticFileCover
 {
 public:
     UnknownFileCover()
-        : StaticFileCover(unknownCoverBitmap, unknownCoverPal) { }
+        : StaticFileCover(GetBitmapData(), GetPaletteData()) { }
+
+private:
+    static const void* GetBitmapData();
+    static const void* GetPaletteData();
 };

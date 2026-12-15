@@ -34,6 +34,7 @@ TaskResult<void> BannerListFileRecyclerAdapter::BindView(SharedPtr<View> view, i
     auto listItemView = static_cast<BannerListItemView*>(view.GetPointer());
     listItemView->GetViewModel().SetIndex(index);
     const auto& fileInfo = _fileInfoManager->GetItem(index);
+    listItemView->SetFavorite(_romBrowserController && _romBrowserController->IsFavorite(fileInfo));
     std::unique_ptr<FileIcon> icon;
     bool wrapped = _romBrowserController && _romBrowserController->IsGameGiftWrapped(fileInfo);
     if (wrapped)

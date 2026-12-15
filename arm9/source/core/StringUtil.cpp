@@ -217,3 +217,20 @@ u32 StringUtil::CleanRomDisplayName(char* dst, const char* fileName, u32 dstLeng
     dst[copyLen] = 0;
     return copyLen;
 }
+
+u32 StringUtil::CopyGameCode4(char* dst, const char* gameCode, u32 dstLength)
+{
+    if (!dst || dstLength == 0)
+        return 0;
+    if (!gameCode)
+    {
+        dst[0] = 0;
+        return 0;
+    }
+    u32 limit = (dstLength - 1) < 4u ? (dstLength - 1) : 4u;
+    u32 k = 0;
+    for (; k < limit && gameCode[k] != 0; ++k)
+        dst[k] = gameCode[k];
+    dst[k] = 0;
+    return k;
+}

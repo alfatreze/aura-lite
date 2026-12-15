@@ -60,28 +60,16 @@ void RomBrowserController::LaunchFile(const FileInfo& fileInfo)
 {
     if (IsGameGiftWrapped(fileInfo))
     {
-        char fullPath[256];
-        GetFullPathForFile(fileInfo, fullPath, sizeof(fullPath));
-        {
-            AppSettingsGuard lock(_appSettingsService);
-            auto& meta = _appSettingsService->GetAppSettings().GetOrCreateGameMeta(fullPath);
-            meta.unwrapped = true;
-            meta.giftWrapped = false;
-        }
-        gUiSoundService.Play(UiSound::Unwrap);
-        ShowToast("Unwrapped! Tap to play");
-        SaveSettingsAsync();
+        _unwrapTargetFile = FileInfo(fileInfo);
+        _unwrapPendingCommit = true;
+        _unwrapDelayFrames = 14; // Beat 1: anticipation shake & sparkle buildup
+        gUiSoundService.Play(UiSound::ScrollTick);
+        ShowToast("Unwrapping Gift...");
 
         auto state = _stateMachine.GetCurrentState();
         if (state == RomBrowserState::GameInfo)
         {
-            _pendingPostCloseTrigger = RomBrowserStateTrigger::ChangeDisplayMode;
             _stateMachine.Fire(RomBrowserStateTrigger::HideGameInfo);
-        }
-        else if (state == RomBrowserState::Browser || state == RomBrowserState::Search ||
-            state == RomBrowserState::DisplaySettings)
-        {
-            _stateMachine.Fire(RomBrowserStateTrigger::ChangeDisplayMode);
         }
         return;
     }
@@ -131,6 +119,22 @@ void RomBrowserController::HideDisplaySettings()
         SaveSettingsAsync();
     }
     _stateMachine.Fire(RomBrowserStateTrigger::HideDisplaySettings);
+}
+
+void RomBrowserController::ShowToolsHub()
+{
+    if (_appSettingsService->GetAppSettings().kioskMode)
+    {
+        gUiSoundService.Play(UiSound::Cancel);
+        ShowToast("Locked: L+R+START");
+        return;
+    }
+    _stateMachine.Fire(RomBrowserStateTrigger::ShowToolsHub);
+}
+
+void RomBrowserController::HideToolsHub()
+{
+    _stateMachine.Fire(RomBrowserStateTrigger::HideToolsHub);
 }
 
 void RomBrowserController::ShowSearch()
@@ -850,6 +854,39 @@ void RomBrowserController::Update()
     {
         if (--_toastFrames == 0)
             _toastText[0] = 0;
+    }
+
+    if (_unwrapPendingCommit)
+    {
+        if (_unwrapDelayFrames > 0)
+        {
+            _unwrapDelayFrames--;
+            if (_unwrapDelayFrames == 8 || _unwrapDelayFrames == 4)
+                gUiSoundService.Play(UiSound::ScrollTick);
+        }
+        else
+        {
+            _unwrapPendingCommit = false;
+            char fullPath[256];
+            GetFullPathForFile(_unwrapTargetFile, fullPath, sizeof(fullPath));
+            {
+                AppSettingsGuard lock(_appSettingsService);
+                auto& meta = _appSettingsService->GetAppSettings().GetOrCreateGameMeta(fullPath);
+                meta.unwrapped = true;
+                meta.giftWrapped = false;
+            }
+            gUiSoundService.Play(UiSound::Unwrap);
+            _unwrapBurstPending = true;
+            ShowToast("Unwrapped! Tap to play");
+            SaveSettingsAsync();
+
+            auto state = _stateMachine.GetCurrentState();
+            if (state == RomBrowserState::Browser || state == RomBrowserState::Search ||
+                state == RomBrowserState::DisplaySettings)
+            {
+                _stateMachine.Fire(RomBrowserStateTrigger::ChangeDisplayMode);
+            }
+        }
     }
 
     _stateMachine.Update();

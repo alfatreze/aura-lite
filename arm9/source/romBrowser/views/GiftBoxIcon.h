@@ -14,7 +14,9 @@ public:
     void UploadGraphics() override;
     void Update() override { _frame++; }
     void Draw(GraphicsContext& graphicsContext, const Rgb<8, 8, 8>& backgroundColor) override;
+    void SetShakeOffset(s8 dx) { _shakeOffset = dx; }
 
 private:
     const MaterialColorScheme* _materialColorScheme;
+    s8 _shakeOffset = 0;
 };

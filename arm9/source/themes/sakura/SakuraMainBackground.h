@@ -17,9 +17,11 @@ public:
     void LoadResources(const ITheme& theme, const VramContext& vramContext) override;
     void SetPetalDensity(u8 density) override;
     void AddWindImpulse(s16 deltaPx) override;
+    void TriggerUnwrapBurst(int originX, int originY) override;
 
 private:
-    static constexpr int MAX_PETALS = 20;
+    static constexpr int MAX_PETALS = 24;
+    static constexpr int MAX_BURST = 22;
 
     struct Petal
     {
@@ -36,10 +38,26 @@ private:
         bool tintAlt;
     };
 
+    struct BurstParticle
+    {
+        fix32<12> x;
+        fix32<12> y;
+        fix32<12> vx;
+        fix32<12> vy;
+        u16 angle;
+        s16 angularVel;
+        s16 size;
+        u8 life;
+        u8 maxLife;
+        u8 kind; // 0 = sakura petal, 1 = starlight diamond, 2 = gold spark
+    };
+
     const MaterialColorScheme* _materialColorScheme;
     std::array<Petal, MAX_PETALS> _petals;
+    std::array<BurstParticle, MAX_BURST> _burst;
     fix32<12> _windGust = 0;
     int _activePetalCount = 12;
+    u32 _tick = 0;
 
     void SpawnPetal(Petal& petal, bool initialSpread);
 };

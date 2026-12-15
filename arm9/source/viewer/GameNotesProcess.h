@@ -28,14 +28,20 @@ private:
 
     struct Palette
     {
+        bool darkMode;
+        u8 accR;
+        u8 accG;
+        u8 accB;
         u16 paper;
         u16 ruleLine;
         u16 barBg;
         u16 cardBg;
         u16 border;
+        u16 glass;
         u16 text;
         u16 muted;
         u16 accent;
+        u16 onAccent;
         u16 pen[5]; // 0 = unused/paper, 1 = ink, 2 = sakura, 3 = cobalt, 4 = matcha
     };
 

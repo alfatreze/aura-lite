@@ -10,5 +10,6 @@ enum class RomBrowserState
     LoadingFolder,
     Launching,
     DisplaySettings,
+    ToolsHub,
     GoingToSettingsScreen
 };

@@ -56,6 +56,9 @@ private:
     bool _showingToast = false;
     u16 _coverAnimFrame = 0;
     u8 _coverPopFrames = 0;
+    u32 _batteryVramOffset = 0;
+    vu16* _batteryVramAddr = nullptr;
+    bool _batteryGraphicsDirty = true;
     char _lastPathHudText[48] = "";
     std::unique_ptr<u8[]> _pendingCalendarBitmap;
     u16 _pendingCalendarPalette[256] alignas(32) { };
@@ -70,4 +73,5 @@ private:
 
     void UpdateHudLabels(bool forceRead);
     void PrepareCalendarBuffer();
+    void UploadBatteryIconGraphics() const;
 };
