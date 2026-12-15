@@ -10,7 +10,6 @@
 #include "bgm/UiSoundService.h"
 #include "picoLoaderBootstrap.h"
 #include "PicoLoaderProcess.h"
-#include "picoLoaderBootstrap.h"
 #include "settings/SettingsProcess.h"
 #include "FileType/ExtensionFileTypeProvider.h"
 #include "FileType/FileType.h"
@@ -165,11 +164,192 @@ void RomBrowserController::GotoSettingsScreen()
 
 void RomBrowserController::SaveSettingsAsync()
 {
-    _ioTaskQueue->Enqueue([this] (const vu8& cancelRequested)
+    _ioTaskQueue->Enqueue([this] (const vu8&)
     {
         _appSettingsService->Save();
         return TaskResult<void>::Completed();
     });
+}
+
+void RomBrowserController::SaveActiveProfileFavoritesAsync()
+{
+    _ioTaskQueue->Enqueue([this] (const vu8&)
+    {
+        std::string uid8 = _profileService.GetActiveProfile().uid8;
+        std::vector<String<char, 256>> favs;
+        {
+            AppSettingsGuard lock(_appSettingsService);
+            favs = _appSettingsService->GetAppSettings().favorites;
+        }
+        _profileService.SaveProfileFavorites(uid8, favs);
+        return TaskResult<void>::Completed();
+    });
+}
+
+void RomBrowserController::ApplyProfileToSettings(const aura::UserProfile& profile, bool loadFavorites)
+{
+    {
+        AppSettingsGuard lock(_appSettingsService);
+        auto& settings = _appSettingsService->GetAppSettings();
+        if (!profile.themeId.empty())
+            settings.theme = profile.themeId.c_str();
+        if (!profile.backdropFxId.empty())
+        {
+            settings.backdropFxId = profile.backdropFxId.c_str();
+            if (strcasecmp(profile.backdropFxId.c_str(), "calm") != 0)
+                settings.reducedMotion = false;
+        }
+        if (loadFavorites)
+        {
+            if (_profileService.HasProfileFavoritesFile(profile.uid8))
+            {
+                _profileService.LoadProfileFavorites(profile.uid8, settings.favorites);
+            }
+            else if (profile.isOwner)
+            {
+                _profileService.SaveProfileFavorites(profile.uid8, settings.favorites);
+            }
+            else
+            {
+                settings.favorites.clear();
+            }
+        }
+    }
+    pload_setGameLanguage(profile.languageOverride);
+}
+
+void RomBrowserController::LoadActiveProfileOnBoot()
+{
+    _profileService.Load();
+    if (_profileService.WasAutoSeeded())
+    {
+        AppSettingsGuard lock(_appSettingsService);
+        const auto& settings = _appSettingsService->GetAppSettings();
+        auto& owner = _profileService.GetMutableActiveProfile();
+        if (settings.theme.GetString()[0] != '\0')
+            owner.themeId = settings.theme.GetString();
+        if (settings.backdropFxId.GetString()[0] != '\0')
+            owner.backdropFxId = settings.backdropFxId.GetString();
+        _profileService.Save();
+        _profileService.SaveProfileFavorites(owner.uid8, settings.favorites);
+    }
+    ApplyProfileToSettings(_profileService.GetActiveProfile(), true);
+}
+
+bool RomBrowserController::NextProfileRequiresPin() const
+{
+    const aura::UserProfile* next = _profileService.PeekNextProfile();
+    return next != nullptr && !next->pinCombo.empty();
+}
+
+const char* RomBrowserController::GetNextProfileName() const
+{
+    const aura::UserProfile* next = _profileService.PeekNextProfile();
+    return next ? next->displayName.c_str() : _profileService.GetActiveProfile().displayName.c_str();
+}
+
+const char* RomBrowserController::GetNextProfileUid() const
+{
+    const aura::UserProfile* next = _profileService.PeekNextProfile();
+    return next ? next->uid8.c_str() : _profileService.GetActiveProfile().uid8.c_str();
+}
+
+bool RomBrowserController::CycleProfile(const char* pinAttempt)
+{
+    const aura::UserProfile* next = _profileService.PeekNextProfile();
+    if (!next)
+    {
+        ShowToast("Only 1 profile");
+        return false;
+    }
+    return SwitchProfile(next->uid8.c_str(), pinAttempt);
+}
+
+bool RomBrowserController::SwitchProfile(const char* uid8, const char* pinAttempt)
+{
+    if (!uid8 || uid8[0] == '\0')
+        return false;
+
+    const std::string oldUid = _profileService.GetActiveProfile().uid8;
+    std::vector<String<char, 256>> oldFavorites;
+    {
+        AppSettingsGuard lock(_appSettingsService);
+        oldFavorites = _appSettingsService->GetAppSettings().favorites;
+    }
+
+    if (!_profileService.SwitchProfile(uid8, pinAttempt ? pinAttempt : ""))
+    {
+        const aura::UserProfile* target = _profileService.FindProfile(uid8);
+        if (target && !target->pinCombo.empty())
+            ShowToast((pinAttempt && pinAttempt[0] != '\0') ? "Wrong PIN" : "PIN required");
+        else
+            ShowToast("Profile switch failed");
+        gUiSoundService.Play(UiSound::Cancel);
+        return false;
+    }
+
+    _profileService.SaveProfileFavorites(oldUid, oldFavorites);
+
+    const auto& next = _profileService.GetActiveProfile();
+    ApplyProfileToSettings(next, true);
+    SaveSettingsAsync();
+    NotifyThemeSettingsChanged();
+
+    if (_viewMode == RomBrowserViewMode::Favorites)
+    {
+        _pendingViewMode = RomBrowserViewMode::Favorites;
+        _stateMachine.Fire(RomBrowserStateTrigger::Navigate);
+    }
+
+    char msg[40]{};
+    mini_snprintf(msg, sizeof(msg), "Profile: %s", next.displayName.c_str());
+    ShowToast(msg);
+    gUiSoundService.Play(UiSound::Confirm);
+    return true;
+}
+
+void RomBrowserController::SyncActiveProfileVisuals()
+{
+    {
+        AppSettingsGuard lock(_appSettingsService);
+        const auto& settings = _appSettingsService->GetAppSettings();
+        auto& active = _profileService.GetMutableActiveProfile();
+        if (settings.theme.GetString()[0] != '\0')
+            active.themeId = settings.theme.GetString();
+        if (settings.backdropFxId.GetString()[0] != '\0')
+            active.backdropFxId = settings.backdropFxId.GetString();
+    }
+    _ioTaskQueue->Enqueue([this] (const vu8&)
+    {
+        _profileService.Save();
+        return TaskResult<void>::Completed();
+    });
+}
+
+bool RomBrowserController::IsSharedSaveTitle(const FileInfo& fileInfo) const
+{
+    if (fileInfo.GetFileType()->GetClassification() == FileTypeClassification::Folder)
+        return false;
+    const bool isNdsRom = (fileInfo.GetFileType() == &NdsFileType::sInstance);
+    if (!isNdsRom)
+        return true;
+    char fullPath[256]{};
+    GetFullPathForFile(fileInfo, fullPath, sizeof(fullPath));
+    return ProfileService::InspectRomSharedSaveStatus(fullPath, true).isSharedSave;
+}
+
+const char* RomBrowserController::GetSharedSaveIndicator(const FileInfo& fileInfo) const
+{
+    return ProfileService::GetSharedSaveIndicatorLabel(IsSharedSaveTitle(fileInfo));
+}
+
+u32 RomBrowserController::GetGamePlaytimeMinutes(const char* gameCode) const
+{
+    if (!gameCode || gameCode[0] == '\0')
+        return 0;
+    char code4[5]{};
+    StringUtil::CopyGameCode4(code4, gameCode, sizeof(code4));
+    return LoadRasalopaPlaytimeTotalForProfile(_profileService.GetActiveProfile().uid8.c_str(), code4);
 }
 
 void RomBrowserController::ShowToast(const char* text)
@@ -207,6 +387,7 @@ void RomBrowserController::CycleLayout()
         _appSettingsService->GetAppSettings().romBrowserDisplaySettings = settings;
     }
     SaveSettingsAsync();
+    SaveActiveProfileFavoritesAsync();
     gUiSoundService.Play(UiSound::Confirm);
     ShowToast(layoutToast);
     _stateMachine.Fire(RomBrowserStateTrigger::ChangeDisplayMode);
@@ -350,6 +531,7 @@ void RomBrowserController::ToggleFavorite(const FileInfo& fileInfo)
     gUiSoundService.Play(UiSound::FavoriteToggle);
     ShowToast(removed ? "Removed Favorite" : (added ? "Added to Favorites" : "Favorites Full"));
     SaveSettingsAsync();
+    SaveActiveProfileFavoritesAsync();
 
     if (_viewMode == RomBrowserViewMode::Favorites)
     {
@@ -768,6 +950,7 @@ bool RomBrowserController::DeleteFile(const FileInfo& fileInfo)
         }
     }
     SaveSettingsAsync();
+    SaveActiveProfileFavoritesAsync();
     gUiSoundService.Play(UiSound::Confirm);
 
     if (_viewMode == RomBrowserViewMode::Favorites)
@@ -1221,19 +1404,28 @@ void RomBrowserController::SetPicoLoaderParams() const
     loadParams->arguments[0] = 0;
     loadParams->argumentsLength = 0;
 
+    const auto& activeProfile = _profileService.GetActiveProfile();
+    const bool isOwner = activeProfile.isOwner;
+    const char* activeUid = activeProfile.uid8.c_str();
+    const u16 quickReturnMask = (activeProfile.exitComboKeys != 0)
+        ? activeProfile.exitComboKeys
+        : AURA_DEFAULT_QUICK_RETURN;
+
     const bool isNdsRom = (_triggerFileInfo.GetFileType() == &NdsFileType::sInstance);
     char ownerSlotSavePath[256]{};
     if (isNdsRom)
     {
-        AppSettingsGuard lock(_appSettingsService);
-        const auto* meta = _appSettingsService->GetAppSettings().FindGameMeta(_navigatePath);
-        if (meta && meta->saveSlot > 0)
+        if (isOwner)
         {
-            SaveSlotManager::BuildSavePathForRom(_navigatePath, meta->saveSlot,
-                ownerSlotSavePath, sizeof(ownerSlotSavePath));
+            AppSettingsGuard lock(_appSettingsService);
+            const auto* meta = _appSettingsService->GetAppSettings().FindGameMeta(_navigatePath);
+            if (meta && meta->saveSlot > 0)
+            {
+                SaveSlotManager::BuildSavePathForRom(_navigatePath, meta->saveSlot,
+                    ownerSlotSavePath, sizeof(ownerSlotSavePath));
+            }
         }
 
-        const u16 quickReturnMask = AURA_DEFAULT_QUICK_RETURN;
         char hotkeyErr[64]{};
         if (!aura_validate_hotkey_set(quickReturnMask, 0, 0, hotkeyErr, sizeof(hotkeyErr)))
         {
@@ -1242,7 +1434,7 @@ void RomBrowserController::SetPicoLoaderParams() const
             const_cast<RomBrowserController*>(this)->_launchFailedPending = true;
             return;
         }
-        pload_setGameLanguage(-1);
+        pload_setGameLanguage(activeProfile.languageOverride);
         pload_setEnhancedExit(true, quickReturnMask);
     }
     else
@@ -1267,12 +1459,12 @@ void RomBrowserController::SetPicoLoaderParams() const
             readNdsGameCode4(_navigatePath, gameCode4);
             char launchErr[64]{};
             if (!PreparePicoLoaderNdsLaunch(
-                    "owner001",
-                    true,
+                    activeUid,
+                    isOwner,
                     _navigatePath,
                     gameCode4,
-                    ownerSlotSavePath,
-                    AURA_DEFAULT_QUICK_RETURN,
+                    isOwner ? ownerSlotSavePath : nullptr,
+                    quickReturnMask,
                     0,
                     0,
                     loadParams->savePath,

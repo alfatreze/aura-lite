@@ -4,6 +4,7 @@
 #include "fat/File.h"
 #include "services/settings/JsonAppSettingsService.h"
 #include "services/settings/BackdropFxCatalog.h"
+#include "services/settings/ProfileService.h"
 #include "aura/aura_hotkeys.h"
 #include "aura/aura_launch_state.h"
 #include "aura/aura_resolve_save.h"
@@ -325,4 +326,275 @@ TEST_CASE(AuraLiteV02, PicoLoaderExtendedHeaderBoundaryGuards)
     EXPECT_EQ(hdr.v4.gameLanguage, 0x55u);
     EXPECT_EQ(hdr.enhanced.flags, PLOAD_ENHANCED_FLAG_QUICK_RETURN);
     EXPECT_EQ(hdr.enhanced.exitComboKeys, AURA_DEFAULT_QUICK_RETURN);
+}
+
+namespace
+{
+    std::string readTestFileBytes(const char* dsPath)
+    {
+        File f;
+        if (f.Open(dsPath, FA_READ | FA_OPEN_EXISTING) != FR_OK)
+            return {};
+        u32 sz = f.GetSize();
+        std::string out(sz, '\0');
+        u32 readBytes = 0;
+        if (sz > 0 && f.Read(out.data(), sz, readBytes) != FR_OK)
+            return {};
+        out.resize(readBytes);
+        return out;
+    }
+
+    bool writeTestFileBytes(const char* dsPath, const void* data, u32 len)
+    {
+        File f;
+        if (f.Open(dsPath, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
+            return false;
+        u32 wrote = 0;
+        bool ok = (len == 0) || (f.Write(data, len, wrote) == FR_OK && wrote == len);
+        f.Sync();
+        f.Close();
+        return ok;
+    }
+
+    bool writeMinimalNdsRom(const char* dsPath, const char* gameCode4, u8 unitCode, u32 arm9Offset, u32 titleIdHigh)
+    {
+        u8 hdr[0x240]{};
+        memcpy(hdr + 0x0C, gameCode4, 4);
+        hdr[0x10] = '0';
+        hdr[0x11] = '1';
+        hdr[0x12] = unitCode;
+        hdr[0x20] = static_cast<u8>(arm9Offset & 0xFFu);
+        hdr[0x21] = static_cast<u8>((arm9Offset >> 8) & 0xFFu);
+        hdr[0x22] = static_cast<u8>((arm9Offset >> 16) & 0xFFu);
+        hdr[0x23] = static_cast<u8>((arm9Offset >> 24) & 0xFFu);
+        hdr[0x234] = static_cast<u8>(titleIdHigh & 0xFFu);
+        hdr[0x235] = static_cast<u8>((titleIdHigh >> 8) & 0xFFu);
+        hdr[0x236] = static_cast<u8>((titleIdHigh >> 16) & 0xFFu);
+        hdr[0x237] = static_cast<u8>((titleIdHigh >> 24) & 0xFFu);
+        return writeTestFileBytes(dsPath, hdr, sizeof(hdr));
+    }
+}
+
+TEST_CASE(AuraLiteV02, ProfileServiceMultiProfileLoadSaveAndKidLockPin)
+{
+    f_unlink("/_aura/profiles/profiles.json");
+    f_unlink("/_aura/profiles/profiles.json.part");
+    f_unlink("/_aura/profiles/profiles.json.bak");
+    f_unlink("/_aura/p/owner001/profile.json");
+    f_unlink("/_aura/p/owner001/favorites.json");
+
+    // 1. Missing manifest auto-seeds DefaultOwnerProfile() and writes pure-ASCII JSON
+    ProfileService svc;
+    EXPECT_TRUE(svc.Load());
+    EXPECT_TRUE(svc.WasAutoSeeded());
+    EXPECT_EQ(svc.GetProfileCount(), 1u);
+    EXPECT_STREQ(svc.GetActiveProfile().uid8.c_str(), "owner001");
+    EXPECT_TRUE(svc.GetActiveProfile().isOwner);
+
+    FILINFO st{};
+    EXPECT_EQ(f_stat("/_aura/profiles/profiles.json", &st), FR_OK);
+    EXPECT_EQ(f_stat("/_aura/p/owner001/profile.json", &st), FR_OK);
+    EXPECT_NE(f_stat("/_aura/profiles/profiles.json.part", &st), FR_OK);
+    EXPECT_NE(f_stat("/_aura/profiles/profiles.json.bak", &st), FR_OK);
+
+    // 2. Reject invalid kid-lock PIN length/chars; create Alice (no PIN) & Kiddo ("UDLR" PIN)
+    EXPECT_FALSE(svc.CreateProfile("BadPin", 1, "UDL"));
+    EXPECT_FALSE(svc.CreateProfile("BadKey", 1, "1234"));
+
+    aura::UserProfile alice{};
+    EXPECT_TRUE(svc.CreateProfile("Alice", 3, "", &alice));
+    EXPECT_FALSE(alice.isOwner);
+    if (auto* mutableAlice = svc.FindMutableProfile(alice.uid8))
+    {
+        mutableAlice->themeId = "midnight-ocean";
+        mutableAlice->backdropFxId = "silk-wave";
+        mutableAlice->languageOverride = 2;
+    }
+    EXPECT_TRUE(svc.Save());
+
+    aura::UserProfile kiddo{};
+    EXPECT_TRUE(svc.CreateProfile("Kiddo", 5, "UDLR", &kiddo));
+    EXPECT_EQ(svc.GetProfileCount(), 3u);
+
+    // 3. Kid-lock PIN validation blocks empty/wrong attempt and unlocks on case-insensitive match
+    EXPECT_FALSE(svc.SwitchProfile(kiddo.uid8, ""));
+    EXPECT_FALSE(svc.SwitchProfile(kiddo.uid8, "UUUU"));
+    EXPECT_STREQ(svc.GetActiveProfile().uid8.c_str(), "owner001");
+    EXPECT_TRUE(svc.SwitchProfile(kiddo.uid8, "udlr"));
+    EXPECT_STREQ(svc.GetActiveProfile().uid8.c_str(), kiddo.uid8.c_str());
+    EXPECT_TRUE(svc.VerifyActivePinAttempt("UDLR"));
+    EXPECT_FALSE(svc.VerifyActivePinAttempt("ABXY"));
+
+    // 4. CycleActiveProfile wraps to owner001, then to Alice
+    EXPECT_TRUE(svc.CycleActiveProfile());
+    EXPECT_STREQ(svc.GetActiveProfile().uid8.c_str(), "owner001");
+    EXPECT_TRUE(svc.CycleActiveProfile());
+    EXPECT_STREQ(svc.GetActiveProfile().uid8.c_str(), alice.uid8.c_str());
+
+    // 5. Per-profile favorites isolation + full reload verification
+    std::vector<String<char, 256>> ownerFavs;
+    ownerFavs.emplace_back("/roms/nds/Chrono Trigger.nds");
+    EXPECT_TRUE(svc.SaveProfileFavorites("owner001", ownerFavs));
+
+    std::vector<String<char, 256>> aliceFavs;
+    aliceFavs.emplace_back("/roms/nds/Nintendogs.nds");
+    EXPECT_TRUE(svc.SaveProfileFavorites(alice.uid8, aliceFavs));
+
+    ProfileService reloaded;
+    EXPECT_TRUE(reloaded.Load());
+    EXPECT_FALSE(reloaded.WasAutoSeeded());
+    EXPECT_EQ(reloaded.GetProfileCount(), 3u);
+    EXPECT_STREQ(reloaded.GetActiveProfile().uid8.c_str(), alice.uid8.c_str());
+    EXPECT_STREQ(reloaded.GetActiveProfile().themeId.c_str(), "midnight-ocean");
+    EXPECT_STREQ(reloaded.GetActiveProfile().backdropFxId.c_str(), "silk-wave");
+    EXPECT_EQ(static_cast<int>(reloaded.GetActiveProfile().languageOverride), 2);
+
+    std::vector<String<char, 256>> loadedAliceFavs;
+    EXPECT_TRUE(reloaded.LoadProfileFavorites(alice.uid8, loadedAliceFavs));
+    EXPECT_EQ(loadedAliceFavs.size(), 1u);
+    EXPECT_STREQ(loadedAliceFavs[0].GetString(), "/roms/nds/Nintendogs.nds");
+
+    std::vector<String<char, 256>> loadedOwnerFavs;
+    EXPECT_TRUE(reloaded.LoadProfileFavorites("owner001", loadedOwnerFavs));
+    EXPECT_EQ(loadedOwnerFavs.size(), 1u);
+    EXPECT_STREQ(loadedOwnerFavs[0].GetString(), "/roms/nds/Chrono Trigger.nds");
+}
+
+TEST_CASE(AuraLiteV02, OwnerLegacySaveVsSecondaryAsciiAndRomHackUniqueness)
+{
+    f_unlink("/_aura/state/launch.json");
+    f_mkdir("/roms");
+    f_mkdir("/roms/nds");
+    f_mkdir("/roms/nds/hacks");
+
+    const char* retailRom = "/roms/nds/Pokemon Platinum.nds";
+    const char* hackRom1 = "/roms/nds/Renegade Platinum.nds";
+    const char* hackRom2 = "/roms/nds/hacks/Renegade Platinum.nds";
+    const char* dsiWareRom = "/roms/nds/Flipnote Studio.dsi";
+    const char* hbRom = "/roms/nds/MoonShell.nds";
+
+    EXPECT_TRUE(writeMinimalNdsRom(retailRom, "CPUE", 0x00, 0x4000u, 0u));
+    EXPECT_TRUE(writeMinimalNdsRom(hackRom1, "CPUE", 0x00, 0x4000u, 0u));
+    EXPECT_TRUE(writeMinimalNdsRom(hackRom2, "CPUE", 0x00, 0x4000u, 0u));
+    EXPECT_TRUE(writeMinimalNdsRom(dsiWareRom, "KGUJ", 0x03, 0x4000u, 0x00030004u));
+    EXPECT_TRUE(writeMinimalNdsRom(hbRom, "####", 0x00, 0x0200u, 0u));
+
+    // 1. Owner keeps legacy <rom>.sav beside the ROM (loadParams savePath == "")
+    char ownerOut[256]{};
+    char err[64]{};
+    EXPECT_TRUE(PreparePicoLoaderNdsLaunch(
+        "owner001", true, retailRom, "CPUE", nullptr,
+        AURA_DEFAULT_QUICK_RETURN, 0, 0, ownerOut, sizeof(ownerOut), err, sizeof(err)));
+    EXPECT_STREQ(ownerOut, "");
+
+    char ownerEffective[256]{};
+    EXPECT_TRUE(ProfileService::ResolveEffectiveDsSavePath(
+        true, "owner001", "CPUE", retailRom, ownerEffective, sizeof(ownerEffective)));
+    EXPECT_STREQ(ownerEffective, "/roms/nds/Pokemon Platinum.sav");
+
+    AuraLaunchState ownerLaunch{};
+    EXPECT_TRUE(LoadAndConsumeAuraLaunchState(ownerLaunch));
+    EXPECT_STREQ(ownerLaunch.uid8, "owner001");
+
+    // 2. Secondary profile isolates to pure-ASCII /_aura/p/<uid8>/nds/<GAMECODE>_<crc8>.sav
+    char secBase[256]{};
+    char secHack1[256]{};
+    char secHack2[256]{};
+    EXPECT_TRUE(PreparePicoLoaderNdsLaunch(
+        "alice002", false, retailRom, "CPUE", nullptr,
+        AURA_DEFAULT_QUICK_RETURN, 0, 0, secBase, sizeof(secBase), err, sizeof(err)));
+    EXPECT_TRUE(strncmp(secBase, "/_aura/p/alice002/nds/CPUE_", 27) == 0);
+    for (size_t i = 0; secBase[i] != '\0'; ++i)
+    {
+        unsigned char c = static_cast<unsigned char>(secBase[i]);
+        EXPECT_TRUE(c >= 32 && c < 128);
+    }
+
+    AuraLaunchState secLaunch{};
+    EXPECT_TRUE(LoadAndConsumeAuraLaunchState(secLaunch));
+    EXPECT_STREQ(secLaunch.uid8, "alice002");
+    EXPECT_STREQ(secLaunch.savePath, secBase);
+
+    // 3. ROM-hack uniqueness: identical gameCode4 ("CPUE") + uid8 ("alice002") but different paths -> distinct .sav paths
+    EXPECT_TRUE(ProfileService::ResolveEffectiveDsSavePath(
+        false, "alice002", "CPUE", hackRom1, secHack1, sizeof(secHack1)));
+    EXPECT_TRUE(ProfileService::ResolveEffectiveDsSavePath(
+        false, "alice002", "CPUE", hackRom2, secHack2, sizeof(secHack2)));
+    EXPECT_TRUE(strcmp(secBase, secHack1) != 0);
+    EXPECT_TRUE(strcmp(secBase, secHack2) != 0);
+    EXPECT_TRUE(strcmp(secHack1, secHack2) != 0);
+
+    // 4. Shared Save indicator helper detects DSiWare, homebrew, and non-NDS while clearing retail/hack NDS
+    auto retailStatus = ProfileService::InspectRomSharedSaveStatus(retailRom, true);
+    EXPECT_FALSE(retailStatus.isSharedSave);
+    EXPECT_STREQ(retailStatus.label, "");
+
+    auto hackStatus = ProfileService::InspectRomSharedSaveStatus(hackRom1, true);
+    EXPECT_FALSE(hackStatus.isSharedSave);
+
+    auto dsiStatus = ProfileService::InspectRomSharedSaveStatus(dsiWareRom, true);
+    EXPECT_TRUE(dsiStatus.isDsiWare);
+    EXPECT_TRUE(dsiStatus.isSharedSave);
+    EXPECT_STREQ(dsiStatus.label, "Shared Save");
+
+    auto hbStatus = ProfileService::InspectRomSharedSaveStatus(hbRom, true);
+    EXPECT_TRUE(hbStatus.isHomebrew);
+    EXPECT_TRUE(hbStatus.isSharedSave);
+    EXPECT_STREQ(hbStatus.label, "Shared Save");
+
+    auto gbaStatus = ProfileService::InspectRomSharedSaveStatus("/roms/gba/MinishCap.gba", false);
+    EXPECT_TRUE(gbaStatus.isSharedSave);
+    EXPECT_STREQ(gbaStatus.label, "Shared Save");
+}
+
+TEST_CASE(AuraLiteV02, CopyOrMoveDsSaveBetweenProfilesAtomicCopyAndMove)
+{
+    f_mkdir("/roms");
+    f_mkdir("/roms/nds");
+
+    const char* romPath = "/roms/nds/Mario Kart DS.nds";
+    const char* gameCode = "AMCE";
+    const char* ownerSav = "/roms/nds/Mario Kart DS.sav";
+
+    char aliceSav[256]{};
+    EXPECT_TRUE(ProfileService::ResolveEffectiveDsSavePath(
+        false, "alice002", gameCode, romPath, aliceSav, sizeof(aliceSav)));
+
+    f_unlink(ownerSav);
+    f_unlink(aliceSav);
+
+    // 1. Seed owner legacy .sav and copy atomically to alice002
+    const char* ownerPayload = "OWNER_MKDS_SAVE_V1_PAYLOAD_0123456789";
+    EXPECT_TRUE(writeTestFileBytes(ownerSav, ownerPayload, static_cast<u32>(strlen(ownerPayload))));
+
+    EXPECT_TRUE(ProfileService::CopyOrMoveDsSaveBetweenProfiles(
+        romPath, gameCode, "owner001", "alice002", false));
+
+    // Both exist with identical bytes, and no .part / .bak leftovers
+    std::string ownerRead = readTestFileBytes(ownerSav);
+    std::string aliceRead = readTestFileBytes(aliceSav);
+    EXPECT_STREQ(ownerRead.c_str(), ownerPayload);
+    EXPECT_STREQ(aliceRead.c_str(), ownerPayload);
+
+    std::string alicePart = std::string(aliceSav) + ".part";
+    std::string aliceBak = std::string(aliceSav) + ".bak";
+    FILINFO st{};
+    EXPECT_NE(f_stat(alicePart.c_str(), &st), FR_OK);
+    EXPECT_NE(f_stat(aliceBak.c_str(), &st), FR_OK);
+
+    // 2. Update alice002 .sav and move atomically back to owner001
+    const char* alicePayload = "ALICE_MKDS_UPDATED_SAVE_9876543210";
+    EXPECT_TRUE(writeTestFileBytes(aliceSav, alicePayload, static_cast<u32>(strlen(alicePayload))));
+
+    EXPECT_TRUE(ProfileService::CopyOrMoveDsSaveBetweenProfiles(
+        romPath, gameCode, "alice002", "owner001", true));
+
+    std::string ownerMovedRead = readTestFileBytes(ownerSav);
+    EXPECT_STREQ(ownerMovedRead.c_str(), alicePayload);
+    EXPECT_NE(f_stat(aliceSav, &st), FR_OK);
+
+    std::string ownerPart = std::string(ownerSav) + ".part";
+    std::string ownerBak = std::string(ownerSav) + ".bak";
+    EXPECT_NE(f_stat(ownerPart.c_str(), &st), FR_OK);
+    EXPECT_NE(f_stat(ownerBak.c_str(), &st), FR_OK);
 }

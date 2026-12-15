@@ -1,6 +1,7 @@
 #pragma once
 #include "core/SharedPtr.h"
 #include "services/settings/AppSettings.h"
+#include "services/settings/ProfileService.h"
 
 class SdFolder;
 class RomBrowserStateMachine;
@@ -76,6 +77,18 @@ public:
     virtual void NotifyThemeSettingsChanged() = 0;
     virtual void ShowToast(const char* text) = 0;
     virtual const char* GetActiveToast() const = 0;
+
+    virtual const aura::UserProfile& GetActiveProfile() const = 0;
+    virtual size_t GetProfileCount() const = 0;
+    virtual bool NextProfileRequiresPin() const = 0;
+    virtual const char* GetNextProfileName() const = 0;
+    virtual const char* GetNextProfileUid() const = 0;
+    virtual bool CycleProfile(const char* pinAttempt = "") = 0;
+    virtual bool SwitchProfile(const char* uid8, const char* pinAttempt = "") = 0;
+    virtual void SyncActiveProfileVisuals() = 0;
+    virtual bool IsSharedSaveTitle(const FileInfo& fileInfo) const = 0;
+    virtual const char* GetSharedSaveIndicator(const FileInfo& fileInfo) const = 0;
+    virtual u32 GetGamePlaytimeMinutes(const char* gameCode) const = 0;
 
     virtual void Update() = 0;
 

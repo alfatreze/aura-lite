@@ -22,6 +22,7 @@ SRCS := \
 	arm9/source/services/settings/JsonAppSettingsSerializer.thumb.cpp \
 	arm9/source/services/settings/JsonAppSettingsService.cpp \
 	arm9/source/services/settings/BackdropFxCatalog.cpp \
+	arm9/source/services/settings/ProfileService.cpp \
 	arm9/source/romBrowser/FileInfo.cpp \
 	arm9/source/romBrowser/SdFolder.cpp \
 	arm9/source/romBrowser/SdFolderFactory.cpp \

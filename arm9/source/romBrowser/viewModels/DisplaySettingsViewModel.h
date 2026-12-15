@@ -55,6 +55,7 @@ public:
         auto& s = _romBrowserController->GetMutableAppSettings();
         s.accentPreset = static_cast<u8>((s.accentPreset + 1) % SakuraColorPalette::PRESET_COUNT);
         _romBrowserController->SaveSettingsAsync();
+        _romBrowserController->SyncActiveProfileVisuals();
         _romBrowserController->NotifyThemeSettingsChanged();
         char msg[32];
         mini_snprintf(msg, sizeof(msg), "Accent: %s", SakuraColorPalette::PRESET_NAMES[s.accentPreset]);
@@ -67,6 +68,7 @@ public:
         auto& s = _romBrowserController->GetMutableAppSettings();
         s.darkModeOverride = static_cast<u8>((s.darkModeOverride + 1) % 3);
         _romBrowserController->SaveSettingsAsync();
+        _romBrowserController->SyncActiveProfileVisuals();
         _romBrowserController->NotifyThemeSettingsChanged();
         char msg[32];
         mini_snprintf(msg, sizeof(msg), "Mode: %s", SakuraColorPalette::MODE_NAMES[s.darkModeOverride]);
@@ -79,6 +81,7 @@ public:
         auto& s = _romBrowserController->GetMutableAppSettings();
         s.petalDensity = static_cast<u8>((s.petalDensity + 1) % 4);
         _romBrowserController->SaveSettingsAsync();
+        _romBrowserController->SyncActiveProfileVisuals();
         _romBrowserController->NotifyThemeSettingsChanged();
         char msg[32];
         mini_snprintf(msg, sizeof(msg), "Petals: %s", SakuraColorPalette::PETAL_NAMES[s.petalDensity]);
@@ -95,6 +98,7 @@ public:
         if (next != AppSettings::DsBackdropFxMode::Calm)
             s.reducedMotion = false;
         _romBrowserController->SaveSettingsAsync();
+        _romBrowserController->SyncActiveProfileVisuals();
         _romBrowserController->NotifyThemeSettingsChanged();
         char msg[32];
         mini_snprintf(msg, sizeof(msg), "Backdrop: %s", AppSettings::DsBackdropFxLabel(next));
@@ -154,6 +158,7 @@ public:
         auto& s = _romBrowserController->GetMutableAppSettings();
         s.showCalendar = !s.showCalendar;
         _romBrowserController->SaveSettingsAsync();
+        _romBrowserController->SyncActiveProfileVisuals();
         _romBrowserController->NotifyThemeSettingsChanged();
         _romBrowserController->ShowToast(s.showCalendar ? "Calendar: On" : "Calendar: Off");
         gUiSoundService.Play(UiSound::Confirm);
@@ -193,6 +198,7 @@ public:
         auto& s = _romBrowserController->GetMutableAppSettings();
         s.giftWrapMode = !s.giftWrapMode;
         _romBrowserController->SaveSettingsAsync();
+        _romBrowserController->SyncActiveProfileVisuals();
         _romBrowserController->NotifyThemeSettingsChanged();
         _romBrowserController->ShowToast(s.giftWrapMode ? "Gift Wrap: ON" : "Gift Wrap: OFF");
         gUiSoundService.Play(UiSound::FavoriteToggle);
@@ -206,6 +212,46 @@ public:
     void OpenActivityLog()
     {
         _romBrowserController->OpenActivityLog();
+    }
+
+    const char* GetActiveProfileName() const
+    {
+        return _romBrowserController->GetActiveProfile().displayName.c_str();
+    }
+
+    size_t GetProfileCount() const
+    {
+        return _romBrowserController->GetProfileCount();
+    }
+
+    bool NextProfileRequiresPin() const
+    {
+        return _romBrowserController->NextProfileRequiresPin();
+    }
+
+    const char* GetNextProfileName() const
+    {
+        return _romBrowserController->GetNextProfileName();
+    }
+
+    const char* GetNextProfileUid() const
+    {
+        return _romBrowserController->GetNextProfileUid();
+    }
+
+    bool CycleProfile()
+    {
+        return _romBrowserController->CycleProfile();
+    }
+
+    bool SwitchProfileWithPin(const char* uid8, const char* pinAttempt)
+    {
+        return _romBrowserController->SwitchProfile(uid8, pinAttempt);
+    }
+
+    void ShowToast(const char* text)
+    {
+        _romBrowserController->ShowToast(text);
     }
 
     void Close()

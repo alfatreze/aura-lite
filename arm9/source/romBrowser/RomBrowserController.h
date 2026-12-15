@@ -11,6 +11,7 @@
 #include "BannerRepository.h"
 #include "FileType/ExtensionFileTypeProvider.h"
 #include "services/settings/IAppSettingsService.h"
+#include "services/settings/ProfileService.h"
 #include "cheats/ICheatRepository.h"
 
 class RomBrowserController : public IRomBrowserController
@@ -70,6 +71,21 @@ public:
     void NotifyThemeSettingsChanged() override { _themeUpdatePending = true; }
     void ShowToast(const char* text) override;
     const char* GetActiveToast() const override { return _toastFrames > 0 ? _toastText : ""; }
+
+    void LoadActiveProfileOnBoot();
+    ProfileService& GetProfileService() { return _profileService; }
+    const ProfileService& GetProfileService() const { return _profileService; }
+    const aura::UserProfile& GetActiveProfile() const override { return _profileService.GetActiveProfile(); }
+    size_t GetProfileCount() const override { return _profileService.GetProfileCount(); }
+    bool NextProfileRequiresPin() const override;
+    const char* GetNextProfileName() const override;
+    const char* GetNextProfileUid() const override;
+    bool CycleProfile(const char* pinAttempt = "") override;
+    bool SwitchProfile(const char* uid8, const char* pinAttempt = "") override;
+    void SyncActiveProfileVisuals() override;
+    bool IsSharedSaveTitle(const FileInfo& fileInfo) const override;
+    const char* GetSharedSaveIndicator(const FileInfo& fileInfo) const override;
+    u32 GetGamePlaytimeMinutes(const char* gameCode) const override;
     bool ConsumeThemeUpdatePending()
     {
         bool pending = _themeUpdatePending;
@@ -142,6 +158,7 @@ private:
     std::unique_ptr<BannerRepository> _bannerRepository;
     ExtensionFileTypeProvider _fileTypeProvider;
     std::unique_ptr<ICheatRepository> _cheatRepository;
+    ProfileService _profileService;
 
     void HandleTrigger();
     void HandleNavigateTrigger();
@@ -152,6 +169,8 @@ private:
     void RecordRecentFile(const char* fullPath);
     void RemovePathFromList(std::vector<String<char, 256>>& list, const char* fullPath);
     void UpdateLastUsedFilepath();
+    void SaveActiveProfileFavoritesAsync();
+    void ApplyProfileToSettings(const aura::UserProfile& profile, bool loadFavorites);
     bool TryResolveManualPath(const FileInfo& fileInfo, char* outManualPath, u32 maxLen) const;
     void SetPicoLoaderParams() const;
     void LoadCheats() const;

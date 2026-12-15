@@ -35,7 +35,8 @@ protected:
     void Close() override;
 
 private:
-    static constexpr int CHIP_COUNT = 9;
+    static constexpr int CHIP_COUNT = 10;
+    static constexpr int PROFILE_CHIP_IDX = 9;
 
     DisplaySettingsViewModel* _viewModel;
 
@@ -53,6 +54,10 @@ private:
     int _pressedChip = -1;
     bool _themesPressed = false;
     bool _themesFocused = false;
+    bool _pinEntryActive = false;
+    char _pendingPinUid[9] = {};
+    char _pinAttempt[5] = {};
+    u8 _pinAttemptLen = 0;
     u32 _chipCapVramOffset = 0;
     u32 _chipMidVramOffset = 0;
     u32 _chipRefreshSig = 0xFFFFFFFF;
@@ -67,6 +72,7 @@ private:
     Rectangle GetChipRect(int idx) const;
     int HitTestChip(const Point& p) const;
     void ActivateChip(int idx);
+    void CancelPinEntry(bool showToast);
     void RefreshChipTexts(bool force);
     void UpdateLabels();
 

@@ -122,14 +122,46 @@ void App::DisplaySplashScreen() const
     }
 }
 
+static std::unique_ptr<ThemeInfo> resolveThemeInfoOrCanonical(const char* themeId)
+{
+    ThemeInfoFactory themeInfoFactory;
+    if (themeId && themeId[0] != 0)
+    {
+        if (auto fromFolder = themeInfoFactory.CreateFromThemeFolder(themeId))
+            return fromFolder;
+        if (auto canonical = aura::FindCanonicalTheme(themeId))
+        {
+            return std::make_unique<ThemeInfo>(
+                canonical->id.c_str(),
+                ThemeType::Sakura,
+                canonical->name.c_str(),
+                canonical->description.c_str(),
+                canonical->author.c_str(),
+                Rgb<8, 8, 8>(canonical->primaryColor.r, canonical->primaryColor.g, canonical->primaryColor.b),
+                canonical->darkTheme);
+        }
+    }
+    return nullptr;
+}
+
 void App::ApplySakuraThemeCustomization(bool liveUpdate)
 {
     const auto& s = _appSettingsService.GetAppSettings();
     gUiSoundService.SetEnabled(s.uiSoundsEnabled);
 
-    Rgb<8, 8, 8> primary;
-    bool darkMode = false;
-    SakuraColorPalette::Resolve(s, *_theme, primary, darkMode);
+    Rgb<8, 8, 8> primary = _theme->GetDefaultPrimaryColor();
+    bool darkMode = _theme->GetDefaultDarkMode();
+    if (auto ti = resolveThemeInfoOrCanonical(s.theme.GetString()))
+    {
+        primary = ti->GetPrimaryColor();
+        darkMode = ti->GetIsDarkTheme();
+    }
+    if (s.accentPreset > 0 && s.accentPreset < SakuraColorPalette::PRESET_COUNT)
+        primary = SakuraColorPalette::PRESET_COLORS[s.accentPreset];
+    if (s.darkModeOverride == 1)
+        darkMode = true;
+    else if (s.darkModeOverride == 2)
+        darkMode = false;
     _theme->UpdateColorScheme(primary, darkMode);
 
     if (_bottomBackground)
@@ -218,12 +250,11 @@ void App::LoadTheme()
         resolvedTheme = _appSettingsService.GetAppSettings().ResolveActiveThemeForHour(hour);
     }
 
-    ThemeInfoFactory themeInfoFactory;
-    auto themeInfo = themeInfoFactory.CreateFromThemeFolder(resolvedTheme);
+    auto themeInfo = resolveThemeInfoOrCanonical(resolvedTheme.GetString());
     if (!themeInfo)
     {
         LOG_DEBUG("Failed to load theme '%s'. Using fallback theme.\n", _appSettingsService.GetAppSettings().theme.GetString());
-        themeInfo = themeInfoFactory.CreateFallbackTheme();
+        themeInfo = ThemeInfoFactory().CreateFallbackTheme();
     }
     _theme = ThemeFactory().CreateFromThemeInfo(themeInfo.get());
     themeInfo.reset();
@@ -251,6 +282,8 @@ void App::Run()
         sBootArgv = nullptr;
         ConsumeLaunchStateAndCreditPlaytime(hasPlayFrames ? playFrames : 0u);
     }
+
+    _romBrowserController.LoadActiveProfileOnBoot();
 
     InitVramMapping();
     DisplaySplashScreen();

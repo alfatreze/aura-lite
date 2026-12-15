@@ -304,8 +304,21 @@ void GameContextDrawerView::RebuildActionRows(FocusManager* focusManager)
             row->SetAction([] (void* arg)
             {
                 auto* self = static_cast<GameContextDrawerView*>(arg);
-                self->_romBrowserController->CycleGameSaveSlot(self->_fileInfo);
-                self->UpdateSaveSlotRow();
+                if (self->_romBrowserController->IsSharedSaveTitle(self->_fileInfo))
+                {
+                    self->_romBrowserController->ShowToast("Shared Save");
+                    gUiSoundService.Play(UiSound::ScrollTick);
+                }
+                else if (!self->_romBrowserController->GetActiveProfile().isOwner)
+                {
+                    self->_romBrowserController->ShowToast("Isolated to Profile");
+                    gUiSoundService.Play(UiSound::ScrollTick);
+                }
+                else
+                {
+                    self->_romBrowserController->CycleGameSaveSlot(self->_fileInfo);
+                    self->UpdateSaveSlotRow();
+                }
             }, this);
         }
 
@@ -472,6 +485,17 @@ void GameContextDrawerView::UpdateSaveSlotRow()
 {
     if (_saveSlotRowIdx < 0)
         return;
+
+    if (_romBrowserController->IsSharedSaveTitle(_fileInfo))
+    {
+        _actionRows[_saveSlotRowIdx]->SetText(_romBrowserController->GetSharedSaveIndicator(_fileInfo));
+        return;
+    }
+    if (!_romBrowserController->GetActiveProfile().isOwner)
+    {
+        _actionRows[_saveSlotRowIdx]->SetText("Profile Save");
+        return;
+    }
 
     u8 slot = _romBrowserController->GetGameSaveSlot(_fileInfo);
     if (slot == 0)

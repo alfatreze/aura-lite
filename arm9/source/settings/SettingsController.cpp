@@ -1,5 +1,6 @@
 #include "common.h"
 #include "App.h"
+#include "services/settings/ProfileService.h"
 #include "SettingsController.h"
 
 SettingsController::SettingsController(IAppSettingsService* appSettingsService, TaskQueueBase* ioTaskQueue)
@@ -19,9 +20,16 @@ void SettingsController::NavigateUp()
 void SettingsController::SelectTheme(const char* themeFolderName)
 {
     _appSettingsService->GetAppSettings().theme = themeFolderName;
-    _ioTaskQueue->Enqueue([this] (const vu8& cancelRequested)
+    _ioTaskQueue->Enqueue([this] (const vu8&)
     {
         _appSettingsService->Save();
+        ProfileService profileService;
+        if (profileService.Load())
+        {
+            profileService.GetMutableActiveProfile().themeId =
+                _appSettingsService->GetAppSettings().theme.GetString();
+            profileService.Save();
+        }
         return TaskResult<void>::Completed();
     });
     gProcessManager.Goto<App>();

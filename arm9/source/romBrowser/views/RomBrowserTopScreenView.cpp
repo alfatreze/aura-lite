@@ -77,7 +77,7 @@ namespace
         }
     }
 
-    void formatHeroSubMeta(const IRomBrowserController* controller, const FileInfo& item, char* outBuf, u32 maxLen)
+    void formatHeroSubMeta(const IRomBrowserController* controller, const FileInfo& item, const char* gameCode, char* outBuf, u32 maxLen)
     {
         if (item.GetFileType()->GetClassification() == FileTypeClassification::Folder)
         {
@@ -96,12 +96,33 @@ namespace
         u16 plays = meta ? meta->playCount : 0;
         u8 slot = meta ? meta->saveSlot : 0;
         bool cheats = meta ? meta->cheatsEnabled : false;
+        u32 playMins = (gameCode && gameCode[0] != 0) ? controller->GetGamePlaytimeMinutes(gameCode) : 0;
+        const char* sharedBadge = controller->GetSharedSaveIndicator(item);
 
-        char slotStr[16];
-        if (slot == 0) StringUtil::Copy(slotStr, "Default", sizeof(slotStr));
-        else mini_snprintf(slotStr, sizeof(slotStr), "Slot %u", slot);
+        char slotStr[20];
+        if (sharedBadge && sharedBadge[0] != 0)
+            StringUtil::Copy(slotStr, sharedBadge, sizeof(slotStr));
+        else if (!controller->GetActiveProfile().isOwner)
+            StringUtil::Copy(slotStr, "Profile", sizeof(slotStr));
+        else if (slot == 0)
+            StringUtil::Copy(slotStr, "Default", sizeof(slotStr));
+        else
+            mini_snprintf(slotStr, sizeof(slotStr), "Slot %u", slot);
 
-        if (plays > 0)
+        if (playMins > 0)
+        {
+            char timeStr[16];
+            if (playMins >= 60)
+                mini_snprintf(timeStr, sizeof(timeStr), "%luh %lum", static_cast<unsigned long>(playMins / 60), static_cast<unsigned long>(playMins % 60));
+            else
+                mini_snprintf(timeStr, sizeof(timeStr), "%lum", static_cast<unsigned long>(playMins));
+
+            if (isFav)
+                mini_snprintf(outBuf, maxLen, "%s \xC2\xB7 %s \xC2\xB7 Fav", slotStr, timeStr);
+            else
+                mini_snprintf(outBuf, maxLen, "%s \xC2\xB7 %s", slotStr, timeStr);
+        }
+        else if (plays > 0)
         {
             if (isFav && cheats)
                 mini_snprintf(outBuf, maxLen, "%s \xC2\xB7 %u plays \xC2\xB7 Cheats", slotStr, plays);
@@ -307,7 +328,7 @@ void RomBrowserTopScreenView::Update()
                     else
                     {
                         char subMeta[64];
-                        formatHeroSubMeta(controller, item, subMeta, sizeof(subMeta));
+                        formatHeroSubMeta(controller, item, info ? info->GetGameCode() : nullptr, subMeta, sizeof(subMeta));
                         _fileInfoView->SetFileNameAsync(_viewModel->GetBgTaskQueue(), subMeta, false);
                     }
                 }

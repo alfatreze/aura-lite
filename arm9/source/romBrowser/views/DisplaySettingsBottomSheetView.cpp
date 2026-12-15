@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <nds/arm9/cache.h>
 #include "core/mini-printf.h"
+#include "core/StringUtil.h"
 #include "core/math/RgbMixer.h"
 #include "gui/GraphicsContext.h"
 #include "gui/RoundedPillTiles.h"
@@ -27,9 +28,9 @@ namespace
 {
     constexpr int TITLE_LABEL_X = 14;
     constexpr int TITLE_LABEL_Y = 9;
-    constexpr int THEMES_BTN_X  = 160;
+    constexpr int THEMES_BTN_X  = 184;
     constexpr int THEMES_BTN_Y  = 7;
-    constexpr int THEMES_BTN_W  = 82;
+    constexpr int THEMES_BTN_W  = 60;
 
     constexpr int LAYOUT_LABEL_X = 14;
     constexpr int LAYOUT_LABEL_Y = 36;
@@ -56,21 +57,22 @@ namespace
         u8 x;
         u8 y;
         u8 w;
-        u8 row;
+        s8 row;
     };
 
-    // Readable 2-column Display Studio controls + compact Shuffle chip next to Sort
-    constexpr ChipLayout CHIP_LAYOUTS[9] =
+    // Readable 2-column Display Studio controls + compact Shuffle chip next to Sort + header Profile switcher
+    constexpr ChipLayout CHIP_LAYOUTS[10] =
     {
-        { 168,  60,  76, 0 }, // 0: Theme Shuffle
-        {  14,  86, 110, 1 }, // 1: Accent Preset
-        { 132,  86, 112, 1 }, // 2: Dark/Light Mode
-        {  14, 103, 110, 2 }, // 3: Grid Rows (1/2/3)
-        { 132, 103, 112, 2 }, // 4: Petal Density
-        {  14, 120, 110, 3 }, // 5: Gift Wrap Mode
-        { 132, 120, 112, 3 }, // 6: Clean Names
-        {  14, 137, 110, 4 }, // 7: UI Sound FX
-        { 132, 137, 112, 4 }, // 8: Music / BGM
+        { 168,  60,  76,  0 }, // 0: Theme Shuffle
+        {  14,  86, 110,  1 }, // 1: Accent Preset
+        { 132,  86, 112,  1 }, // 2: Dark/Light Mode
+        {  14, 103, 110,  2 }, // 3: Grid Rows (1/2/3)
+        { 132, 103, 112,  2 }, // 4: Backdrop FX
+        {  14, 120, 110,  3 }, // 5: Gift Wrap Mode
+        { 132, 120, 112,  3 }, // 6: Clean Names
+        {  14, 137, 110,  4 }, // 7: UI Sound FX
+        { 132, 137, 112,  4 }, // 8: Music / BGM
+        { 104,   8,  74, -1 }, // 9: CycleProfile
     };
 }
 
@@ -78,13 +80,13 @@ DisplaySettingsBottomSheetView::DisplaySettingsBottomSheetView(
     DisplaySettingsViewModel* viewModel, const MaterialColorScheme* materialColorScheme,
     const IFontRepository* fontRepository)
     : _viewModel(viewModel)
-    , _titleLabel(Label2DView::CreateShared(136, 16, 20, fontRepository->GetFont(FontType::Medium11)))
+    , _titleLabel(Label2DView::CreateShared(86, 16, 20, fontRepository->GetFont(FontType::Medium11)))
     , _themesPillLabel(Label2DView::CreateShared(THEMES_BTN_W - 8, 16, 16, fontRepository->GetFont(FontType::Medium7_5)))
     , _layoutLabel(Label2DView::CreateShared(52, 16, 16, fontRepository->GetFont(FontType::Regular10)))
     , _sortingLabel(Label2DView::CreateShared(52, 16, 16, fontRepository->GetFont(FontType::Regular10)))
     , _materialColorScheme(materialColorScheme)
 {
-    _titleLabel->SetText("Display Studio");
+    _titleLabel->SetText("Display");
     AddChildTail(_titleLabel.GetPointer());
 
     _themesPillLabel->SetHorizontalAlignment(Alignment::Center);
@@ -217,8 +219,24 @@ int DisplaySettingsBottomSheetView::HitTestChip(const Point& p) const
     return -1;
 }
 
+void DisplaySettingsBottomSheetView::CancelPinEntry(bool showToast)
+{
+    if (!_pinEntryActive)
+        return;
+    _pinEntryActive = false;
+    _pinAttemptLen = 0;
+    _pinAttempt[0] = '\0';
+    _pendingPinUid[0] = '\0';
+    if (showToast)
+        _viewModel->ShowToast("PIN Cancelled");
+    RefreshChipTexts(true);
+}
+
 void DisplaySettingsBottomSheetView::ActivateChip(int idx)
 {
+    if (idx != PROFILE_CHIP_IDX && _pinEntryActive)
+        CancelPinEntry(false);
+
     switch (idx)
     {
         case 0: _viewModel->CycleThemeShuffle(); break;
@@ -230,6 +248,31 @@ void DisplaySettingsBottomSheetView::ActivateChip(int idx)
         case 6: _viewModel->ToggleCleanFilenames(); break;
         case 7: _viewModel->ToggleUiSounds(); break;
         case 8: _viewModel->ToggleBgm(); break;
+        case PROFILE_CHIP_IDX:
+        {
+            if (_pinEntryActive)
+            {
+                CancelPinEntry(true);
+                gUiSoundService.Play(UiSound::Cancel);
+                break;
+            }
+            if (_viewModel->GetProfileCount() > 1 && _viewModel->NextProfileRequiresPin())
+            {
+                _pinEntryActive = true;
+                _pinAttemptLen = 0;
+                _pinAttempt[0] = '\0';
+                StringUtil::Copy(_pendingPinUid, _viewModel->GetNextProfileUid(), sizeof(_pendingPinUid));
+                char msg[40]{};
+                mini_snprintf(msg, sizeof(msg), "PIN %s: 4 keys (START cancel)", _viewModel->GetNextProfileName());
+                _viewModel->ShowToast(msg);
+                gUiSoundService.Play(UiSound::ScrollTick);
+            }
+            else
+            {
+                _viewModel->CycleProfile();
+            }
+            break;
+        }
         default: break;
     }
     RefreshChipTexts(true);
@@ -239,6 +282,10 @@ void DisplaySettingsBottomSheetView::RefreshChipTexts(bool force)
 {
     const auto& s = _viewModel->GetAppSettings();
     auto fxMode = AppSettings::ResolveDsBackdropFx(s.backdropFxId.GetString(), s.reducedMotion);
+    u32 nameHash = 0;
+    const char* profName = _viewModel->GetActiveProfileName();
+    for (int i = 0; profName && profName[i] != '\0'; ++i)
+        nameHash = nameHash * 31u + static_cast<u8>(profName[i]);
     u32 sig = (static_cast<u32>(s.accentPreset & 7))
         | (static_cast<u32>(s.darkModeOverride & 3) << 3)
         | (static_cast<u32>(s.themeShuffleMode & 3) << 5)
@@ -247,7 +294,10 @@ void DisplaySettingsBottomSheetView::RefreshChipTexts(bool force)
         | (static_cast<u32>(static_cast<u8>(fxMode) & 3) << 10)
         | (static_cast<u32>(s.uiSoundsEnabled ? 1 : 0) << 12)
         | (static_cast<u32>(s.bgmEnabled ? 1 : 0) << 13)
-        | (static_cast<u32>(s.cleanFilenames ? 1 : 0) << 14);
+        | (static_cast<u32>(s.cleanFilenames ? 1 : 0) << 14)
+        | (static_cast<u32>(_pinEntryActive ? 1 : 0) << 15)
+        | (static_cast<u32>(_pinAttemptLen & 7) << 16)
+        | ((nameHash & 0x1FFFu) << 19);
     if (!force && sig == _chipRefreshSig)
         return;
     _chipRefreshSig = sig;
@@ -279,6 +329,19 @@ void DisplaySettingsBottomSheetView::RefreshChipTexts(bool force)
 
     mini_snprintf(buf, sizeof(buf), "Music: %s", s.bgmEnabled ? "On" : "Off");
     _chipLabels[8]->SetText(buf);
+
+    if (_pinEntryActive)
+    {
+        char dots[5] = "____";
+        for (u8 i = 0; i < _pinAttemptLen && i < 4; ++i)
+            dots[i] = '*';
+        mini_snprintf(buf, sizeof(buf), "PIN: %s", dots);
+    }
+    else
+    {
+        mini_snprintf(buf, sizeof(buf), "User: %s", profName ? profName : "Owner");
+    }
+    _chipLabels[PROFILE_CHIP_IDX]->SetText(buf);
 }
 
 void DisplaySettingsBottomSheetView::UpdateLabels()
@@ -385,6 +448,47 @@ bool DisplaySettingsBottomSheetView::HandleInput(
     const InputProvider& inputProvider, FocusManager& focusManager)
 {
     (void)focusManager;
+    if (_pinEntryActive)
+    {
+        if (inputProvider.Triggered(InputKey::Start | InputKey::Select))
+        {
+            CancelPinEntry(true);
+            gUiSoundService.Play(UiSound::Cancel);
+            return true;
+        }
+        char keyChar = 0;
+        if (inputProvider.Triggered(InputKey::DpadUp)) keyChar = 'U';
+        else if (inputProvider.Triggered(InputKey::DpadDown)) keyChar = 'D';
+        else if (inputProvider.Triggered(InputKey::DpadLeft)) keyChar = 'L';
+        else if (inputProvider.Triggered(InputKey::DpadRight)) keyChar = 'R';
+        else if (inputProvider.Triggered(InputKey::A)) keyChar = 'A';
+        else if (inputProvider.Triggered(InputKey::B)) keyChar = 'B';
+        else if (inputProvider.Triggered(InputKey::X)) keyChar = 'X';
+        else if (inputProvider.Triggered(InputKey::Y)) keyChar = 'Y';
+
+        if (keyChar != 0)
+        {
+            _pinAttempt[_pinAttemptLen++] = keyChar;
+            _pinAttempt[_pinAttemptLen] = '\0';
+            gUiSoundService.Play(UiSound::ScrollTick);
+            if (_pinAttemptLen >= 4)
+            {
+                char targetUid[9]{};
+                char attempt[5]{};
+                StringUtil::Copy(targetUid, _pendingPinUid, sizeof(targetUid));
+                StringUtil::Copy(attempt, _pinAttempt, sizeof(attempt));
+                _pinEntryActive = false;
+                _pinAttemptLen = 0;
+                _pinAttempt[0] = '\0';
+                _pendingPinUid[0] = '\0';
+                _viewModel->SwitchProfileWithPin(targetUid, attempt);
+            }
+            RefreshChipTexts(true);
+            return true;
+        }
+        return true;
+    }
+
     if (inputProvider.Triggered(InputKey::B) || inputProvider.Triggered(InputKey::Start))
     {
         _viewModel->Close();
@@ -466,6 +570,12 @@ SharedPtr<View> DisplaySettingsBottomSheetView::MoveFocus(const SharedPtr<View>&
     (void)source;
     if (currentFocus.GetPointer() == _themesPillLabel.GetPointer())
     {
+        if (direction == FocusMoveDirection::Left)
+        {
+            _themesFocused = false;
+            _focusedChip = PROFILE_CHIP_IDX;
+            return _chipLabels[PROFILE_CHIP_IDX];
+        }
         if (direction == FocusMoveDirection::Down)
         {
             _themesFocused = false;
@@ -494,6 +604,11 @@ SharedPtr<View> DisplaySettingsBottomSheetView::MoveFocus(const SharedPtr<View>&
             }
             if (direction == FocusMoveDirection::Up)
             {
+                if (idx <= 2)
+                {
+                    _focusedChip = PROFILE_CHIP_IDX;
+                    return _chipLabels[PROFILE_CHIP_IDX];
+                }
                 _themesFocused = true;
                 return _themesPillLabel;
             }
@@ -543,6 +658,22 @@ SharedPtr<View> DisplaySettingsBottomSheetView::MoveFocus(const SharedPtr<View>&
         if (currentFocus.GetPointer() == _chipLabels[i].GetPointer())
         {
             _themesFocused = false;
+            if (i == PROFILE_CHIP_IDX)
+            {
+                if (direction == FocusMoveDirection::Right)
+                {
+                    _focusedChip = -1;
+                    _themesFocused = true;
+                    return _themesPillLabel;
+                }
+                if (direction == FocusMoveDirection::Down)
+                {
+                    _focusedChip = -1;
+                    return _layoutOptions[1];
+                }
+                return nullptr;
+            }
+            constexpr int BODY_CHIPS = PROFILE_CHIP_IDX;
             if (direction == FocusMoveDirection::Left)
             {
                 if (i == 0)
@@ -550,12 +681,12 @@ SharedPtr<View> DisplaySettingsBottomSheetView::MoveFocus(const SharedPtr<View>&
                     _focusedChip = -1;
                     return _sortOptions[2];
                 }
-                _focusedChip = (i + CHIP_COUNT - 1) % CHIP_COUNT;
+                _focusedChip = (i + BODY_CHIPS - 1) % BODY_CHIPS;
                 return _chipLabels[_focusedChip];
             }
             if (direction == FocusMoveDirection::Right)
             {
-                _focusedChip = (i + 1) % CHIP_COUNT;
+                _focusedChip = (i + 1) % BODY_CHIPS;
                 return _chipLabels[_focusedChip];
             }
             int row = CHIP_LAYOUTS[i].row;
@@ -580,7 +711,7 @@ SharedPtr<View> DisplaySettingsBottomSheetView::MoveFocus(const SharedPtr<View>&
                 int targetX = CHIP_LAYOUTS[i].x;
                 int best = 0;
                 int bestDist = 9999;
-                for (int c = 0; c < CHIP_COUNT; ++c)
+                for (int c = 0; c < BODY_CHIPS; ++c)
                 {
                     if (CHIP_LAYOUTS[c].row != targetRow) continue;
                     int d = std::abs(static_cast<int>(CHIP_LAYOUTS[c].x) - targetX);
@@ -595,7 +726,7 @@ SharedPtr<View> DisplaySettingsBottomSheetView::MoveFocus(const SharedPtr<View>&
                 int targetX = CHIP_LAYOUTS[i].x;
                 int best = 0;
                 int bestDist = 9999;
-                for (int c = 0; c < CHIP_COUNT; ++c)
+                for (int c = 0; c < BODY_CHIPS; ++c)
                 {
                     if (CHIP_LAYOUTS[c].row != targetRow) continue;
                     int d = std::abs(static_cast<int>(CHIP_LAYOUTS[c].x) - targetX);
@@ -626,6 +757,7 @@ void DisplaySettingsBottomSheetView::SetGraphics(
 
 void DisplaySettingsBottomSheetView::Close()
 {
+    CancelPinEntry(false);
     _focusedChip = -1;
     _themesFocused = false;
     _viewModel->Close();
