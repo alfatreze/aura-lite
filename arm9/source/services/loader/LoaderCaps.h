@@ -10,6 +10,15 @@ enum class LoaderBackend : u8
     NdsBootstrap3dsSd = 1,
 };
 
+enum class NdsBootstrapRestoreStatus : u8
+{
+    Clean = 0,
+    RestoredOriginal,
+    RemovedStagedOriginalAbsent,
+    SkippedExternalModification,
+    FailedPreserveEvidence,
+};
+
 struct LoaderCapabilities
 {
     LoaderBackend backend;
@@ -22,8 +31,12 @@ struct LoaderCapabilities
 
 LoaderCapabilities DetectLoaderCaps(bool isDsiSdMode, bool hasPicoLoaderBins, bool hasNdsBootstrapNds);
 
-/// @brief Atomically backs up /_nds/nds-bootstrap.ini -> /_aura/backups/nds-bootstrap.ini.bak before staging launch INI.
+/// @brief Atomically backs up /_nds/nds-bootstrap.ini -> /_aura/backups/nds-bootstrap.ini.bak and records
+///        /_aura/state/nds-bootstrap.tx.json before staging launch INI with SAV_PATH.
 bool PrepareNdsBootstrapLaunchSafe(const char* romPath, const char* savePath, bool widescreen);
+
+/// @brief Safely restores or cleans up /_nds/nds-bootstrap.ini using /_aura/state/nds-bootstrap.tx.json.
+NdsBootstrapRestoreStatus RestoreNdsBootstrapIniTx();
 
 /// @brief Accumulates playtime minutes for gameCode in crash-safe /_aura/playtime.txt (rasalopa-compatible).
 bool RecordRasalopaPlaytimeSession(const char* gameCode, u32 durationMinutes);
@@ -49,7 +62,8 @@ bool ConsumeLaunchStateAndCreditPlaytime(u32 playFrames, AuraLaunchState* outCon
 /// @brief Parses playframes=<N> from argv and consumes /_aura/state/launch.json to credit playtime.
 bool ProcessBootPlaytimeReturn(int argc, const char* const* argv, AuraLaunchState* outConsumedState = nullptr);
 
-/// @brief Validates hotkeys, resolves save path via aura_resolve_save, ensures secondary save dirs, and atomically persists /_aura/state/launch.json.
+/// @brief Validates hotkeys, resolves save path via aura_resolve_save / aura_resolve_ds_slot_save_path,
+///        ensures secondary save dirs, and atomically persists /_aura/state/launch.json.
 bool PreparePicoLoaderNdsLaunch(
     const char* uid8,
     bool isOwner,
@@ -62,4 +76,5 @@ bool PreparePicoLoaderNdsLaunch(
     char* outSavePath,
     size_t outSavePathSize,
     char* outError,
-    size_t outErrorSize);
+    size_t outErrorSize,
+    u8 saveSlot = 0);

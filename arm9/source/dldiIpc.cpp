@@ -3,6 +3,7 @@
 #include <nds/memory.h>
 #include <nds/arm9/cache.h>
 #include <nds/arm9/dldi_asm.h>
+#include "aura/pico_loader_header.h"
 #include "libtwl/rtos/rtosEvent.h"
 #include "libtwl/rtos/rtosMutex.h"
 #include "libtwl/ipc/ipcFifoSystem.h"
@@ -11,6 +12,12 @@
 #include "dldiIpc.h"
 
 extern u8 gDldiStub[];
+
+namespace
+{
+    constexpr size_t kArm9DldiCap = 16u * 1024u;
+    constexpr size_t kArm7DldiCap = 16u * 1024u;
+}
 
 static rtos_mutex_t sMutex;
 static rtos_event_t sEvent;
@@ -31,6 +38,12 @@ static void ipcMessageHandler(u32 channel, u32 data, void* arg)
 
 static bool setup()
 {
+    size_t copyBytes = 0;
+    if (!pload_validate_dldi_bounds(gDldiStub, kArm9DldiCap, kArm7DldiCap, &copyBytes))
+    {
+        return false;
+    }
+
     u32 dldiFeatures = *(vu32*)(gDldiStub + 0x64);
     if (dldiFeatures & FEATURE_SLOT_NDS)
     {
@@ -44,9 +57,9 @@ static bool setup()
     sIpcCommand.cmd = DLDI_IPC_CMD_SETUP;
     sIpcCommand.buffer = gDldiStub;
     sIpcCommand.sector = 0;
-    sIpcCommand.count = 0;
+    sIpcCommand.count = static_cast<u32>(copyBytes);
     rtos_clearEvent(&sEvent);
-    DC_FlushRange(gDldiStub, 16 * 1024);
+    DC_FlushRange(gDldiStub, copyBytes);
     DC_FlushRange(&sIpcCommand, sizeof(sIpcCommand));
     ipc_sendFifoMessage(IPC_CHANNEL_DLDI, (u32)&sIpcCommand >> 2);
     rtos_waitEvent(&sEvent, false, true);

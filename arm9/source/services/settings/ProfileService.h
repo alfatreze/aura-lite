@@ -81,7 +81,8 @@ public:
         const char* gameCode,
         const char* fromUid,
         const char* toUid,
-        bool moveFile);
+        bool moveFile,
+        u8 saveSlot = 0);
 
     static MoveSaveOutcome GetLastMoveResult();
     static const char* FormatMoveSaveOutcome(MoveSaveOutcome outcome);
@@ -91,7 +92,8 @@ public:
         const char* gameCode,
         const char* fromUid,
         const char* toUid,
-        bool moveFile);
+        bool moveFile,
+        u8 saveSlot = 0);
 
     static SharedSaveStatus EvaluateSharedSaveStatus(
         bool isNdsRom,

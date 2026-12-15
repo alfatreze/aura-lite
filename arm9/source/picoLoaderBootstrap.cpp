@@ -57,8 +57,20 @@ void pload_setEnhancedExit(bool enable, u16 exitComboKeys)
     sExitComboKeys = exitComboKeys;
 }
 
-static bool validateSingleLoaderBinary(const char* path, u32 minSize, u32& outSize, char* outError, size_t outErrorLen)
+static bool readPaddedLoaderBinary(
+    const char* path,
+    u32 minSize,
+    u32 maxSize,
+    u8*& outBuf,
+    u32& outSize,
+    u32& outPaddedSize,
+    char* outError,
+    size_t outErrorLen)
 {
+    outBuf = nullptr;
+    outSize = 0;
+    outPaddedSize = 0;
+
     File f;
     if (f.Open(path, FA_OPEN_EXISTING | FA_READ) != FR_OK)
     {
@@ -66,89 +78,108 @@ static bool validateSingleLoaderBinary(const char* path, u32 minSize, u32& outSi
             snprintf(outError, outErrorLen, "Missing %s", path);
         return false;
     }
-    u32 sz = f.GetSize();
-    if (sz < minSize || sz > 256u * 1024u)
+
+    const u32 sz = f.GetSize();
+    if (sz < minSize || sz > maxSize)
     {
         f.Close();
         if (outError && outErrorLen > 0)
-            snprintf(outError, outErrorLen, "Corrupt size in %s", path);
+            snprintf(outError, outErrorLen, "Invalid %s size", path);
         return false;
     }
-    outSize = sz;
+
+    const u32 paddedSize = (sz + 31u) & ~31u;
+    u8* buf = new(cache_align) u8[paddedSize];
+    if (!buf)
+    {
+        f.Close();
+        if (outError && outErrorLen > 0)
+            snprintf(outError, outErrorLen, "Out of memory: %s", path);
+        return false;
+    }
+
+    u32 bytesRead = 0;
+    const FRESULT fr = f.Read(buf, sz, bytesRead);
     f.Close();
+    if (fr != FR_OK || bytesRead != sz)
+    {
+        delete[] buf;
+        if (outError && outErrorLen > 0)
+            snprintf(outError, outErrorLen, "Read failed: %s", path);
+        return false;
+    }
+
+    if (paddedSize > sz)
+        memset(buf + sz, 0, paddedSize - sz);
+
+    outBuf = buf;
+    outSize = sz;
+    outPaddedSize = paddedSize;
     return true;
 }
 
 bool pload_validateBinaries(char* outError, size_t outErrorLen)
 {
-    u32 sz9 = 0, sz7 = 0;
-    if (!validateSingleLoaderBinary(PICO_LOADER_9_PATH, 512, sz9, outError, outErrorLen))
+    u8* buf9 = nullptr;
+    u8* buf7 = nullptr;
+    u32 sz9 = 0, padded9 = 0;
+    u32 sz7 = 0, padded7 = 0;
+
+    if (!readPaddedLoaderBinary(
+            PICO_LOADER_9_PATH, PLOAD_MIN_ARM9_SIZE, PLOAD_MAX_ARM9_SIZE,
+            buf9, sz9, padded9, outError, outErrorLen))
+    {
         return false;
-    if (!validateSingleLoaderBinary(PICO_LOADER_7_PATH, sizeof(pload_header7_t), sz7, outError, outErrorLen))
+    }
+
+    if (!readPaddedLoaderBinary(
+            PICO_LOADER_7_PATH, static_cast<u32>(offsetof(pload_header7_t, v2)), PLOAD_MAX_ARM7_SIZE,
+            buf7, sz7, padded7, outError, outErrorLen))
+    {
+        delete[] buf9;
         return false;
-    return true;
+    }
+
+    const bool ok = pload_validate_images(buf9, sz9, buf7, sz7, nullptr, outError, outErrorLen);
+    delete[] buf9;
+    delete[] buf7;
+    return ok;
 }
 
 bool pload_start(char* outError, size_t outErrorLen)
 {
     // [N5] Validate & read both binaries BEFORE blanking screens, touching VRAM, or disabling IRQs.
-    auto file = new File();
-    if (file->Open(PICO_LOADER_9_PATH, FA_OPEN_EXISTING | FA_READ) != FR_OK)
+    u8* picoLoader9 = nullptr;
+    u8* picoLoader7 = nullptr;
+    u32 picoLoader9Size = 0, padded9 = 0;
+    u32 picoLoader7Size = 0, padded7 = 0;
+
+    if (!readPaddedLoaderBinary(
+            PICO_LOADER_9_PATH, PLOAD_MIN_ARM9_SIZE, PLOAD_MAX_ARM9_SIZE,
+            picoLoader9, picoLoader9Size, padded9, outError, outErrorLen))
     {
-        delete file;
-        if (outError && outErrorLen > 0) snprintf(outError, outErrorLen, "Missing %s", PICO_LOADER_9_PATH);
-        return false;
-    }
-    u32 picoLoader9Size = file->GetSize();
-    if (picoLoader9Size < 512 || picoLoader9Size > 256u * 1024u)
-    {
-        file->Close();
-        delete file;
-        if (outError && outErrorLen > 0) snprintf(outError, outErrorLen, "Invalid picoLoader9.bin size");
-        return false;
-    }
-    auto picoLoader9 = new(cache_align) u8[picoLoader9Size];
-    u32 bytesRead9 = 0;
-    FRESULT fr9 = file->Read(picoLoader9, picoLoader9Size, bytesRead9);
-    file->Close();
-    if (fr9 != FR_OK || bytesRead9 != picoLoader9Size)
-    {
-        delete[] picoLoader9;
-        delete file;
-        if (outError && outErrorLen > 0) snprintf(outError, outErrorLen, "Read failed: picoLoader9.bin");
         return false;
     }
 
-    if (file->Open(PICO_LOADER_7_PATH, FA_OPEN_EXISTING | FA_READ) != FR_OK)
+    if (!readPaddedLoaderBinary(
+            PICO_LOADER_7_PATH, static_cast<u32>(offsetof(pload_header7_t, v2)), PLOAD_MAX_ARM7_SIZE,
+            picoLoader7, picoLoader7Size, padded7, outError, outErrorLen))
     {
         delete[] picoLoader9;
-        delete file;
-        if (outError && outErrorLen > 0) snprintf(outError, outErrorLen, "Missing %s", PICO_LOADER_7_PATH);
         return false;
     }
-    u32 picoLoader7Size = file->GetSize();
-    if (picoLoader7Size < sizeof(pload_header7_t) || picoLoader7Size > 256u * 1024u)
-    {
-        file->Close();
-        delete[] picoLoader9;
-        delete file;
-        if (outError && outErrorLen > 0) snprintf(outError, outErrorLen, "Invalid picoLoader7.bin size");
-        return false;
-    }
-    auto picoLoader7 = new(cache_align) u8[picoLoader7Size];
-    u32 bytesRead7 = 0;
-    FRESULT fr7 = file->Read(picoLoader7, picoLoader7Size, bytesRead7);
-    file->Close();
-    delete file;
-    if (fr7 != FR_OK || bytesRead7 != picoLoader7Size)
+
+    if (!pload_validate_images(
+            picoLoader9, picoLoader9Size,
+            picoLoader7, picoLoader7Size,
+            nullptr, outError, outErrorLen))
     {
         delete[] picoLoader9;
         delete[] picoLoader7;
-        if (outError && outErrorLen > 0) snprintf(outError, outErrorLen, "Read failed: picoLoader7.bin");
         return false;
     }
 
-    // Stage header fields in cached RAM before flushing and DMA'ing to VRAM-C,
+    // Stage header fields in cached RAM before flushing and DMA'ing to VRAM-C/D,
     // avoiding 8-bit VRAM writes and preserving apiVersion / PLE1 safety guards.
     auto* header = reinterpret_cast<pload_header7_t*>(picoLoader7);
     header->bootDrive = static_cast<uint16_t>(sBootDrive);
@@ -168,16 +199,18 @@ bool pload_start(char* outError, size_t outErrorLen)
         sEnhancedExitEnable ? PLOAD_ENHANCED_FLAG_QUICK_RETURN : 0u,
         sEnhancedExitEnable ? sExitComboKeys : 0u);
 
+    // Map full 256 KiB VRAM A+B for ARM9 loader and 256 KiB VRAM C+D for ARM7 loader.
     mem_setVramAMapping(MEM_VRAM_AB_LCDC);
+    mem_setVramBMapping(MEM_VRAM_AB_LCDC);
     mem_setVramCMapping(MEM_VRAM_C_LCDC);
     mem_setVramDMapping(MEM_VRAM_D_LCDC);
 
-    DC_FlushRange(picoLoader9, picoLoader9Size);
-    dma_ntrCopy16(3, picoLoader9, (void*)0x06800000, (picoLoader9Size + 1) & ~1);
+    DC_FlushRange(picoLoader9, padded9);
+    dma_ntrCopy16(3, picoLoader9, (void*)0x06800000, (picoLoader9Size + 1u) & ~1u);
     delete[] picoLoader9;
 
-    DC_FlushRange(picoLoader7, picoLoader7Size);
-    dma_ntrCopy16(3, picoLoader7, (void*)0x06840000, (picoLoader7Size + 1) & ~1);
+    DC_FlushRange(picoLoader7, padded7);
+    dma_ntrCopy16(3, picoLoader7, (void*)0x06840000, (picoLoader7Size + 1u) & ~1u);
     delete[] picoLoader7;
 
     rtos_disableIrqs();

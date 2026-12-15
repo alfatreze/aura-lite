@@ -14,6 +14,7 @@ SRCS := \
 	tests/test_v02_hardening.cpp \
 	tests/test_p0_08_and_p1_03.cpp \
 	tests/test_p1_09.cpp \
+	tests/test_wave4_p0_p1.cpp \
 	tests/shims/host_fs.cpp \
 	tests/shims/host_stubs.cpp \
 	arm9/source/core/StringUtil.cpp \
@@ -28,6 +29,7 @@ SRCS := \
 	arm9/source/services/settings/BackdropFxCatalog.cpp \
 	arm9/source/services/settings/ProfileService.cpp \
 	arm9/source/romBrowser/FileInfo.cpp \
+	arm9/source/romBrowser/SaveSlotManager.cpp \
 	arm9/source/romBrowser/SdFolder.cpp \
 	arm9/source/romBrowser/SdFolderFactory.cpp \
 	arm9/source/romBrowser/RomBrowserStateMachine.cpp \

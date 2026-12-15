@@ -1,7 +1,13 @@
 #include "common.h"
 #include <string.h>
 #include <nds/disc_io.h>
+#include "aura/pico_loader_header.h"
 #include "DldiIpcService.h"
+
+namespace
+{
+    constexpr size_t kArm7DldiIwramCapacity = 16u * 1024u;
+}
 
 extern FN_MEDIUM_STARTUP _DLDI_startup_ptr;
 extern FN_MEDIUM_ISINSERTED _DLDI_isInserted_ptr;
@@ -38,7 +44,29 @@ void DldiIpcService::HandleMessage(u32 data)
 
 void DldiIpcService::SetupDldi(const dldi_ipc_cmd_t* cmd) const
 {
-    memcpy((void*)0x037F8000, cmd->buffer, 16 * 1024);
+    if (!cmd || !cmd->buffer)
+    {
+        SendResponseMessage(0u);
+        return;
+    }
+
+    const uint8_t* driver = static_cast<const uint8_t*>(cmd->buffer);
+    size_t copyBytes = 0;
+    if (!pload_validate_dldi_bounds(driver, kArm7DldiIwramCapacity, kArm7DldiIwramCapacity, &copyBytes) ||
+        cmd->count == 0u ||
+        cmd->count > kArm7DldiIwramCapacity ||
+        cmd->count != copyBytes)
+    {
+        SendResponseMessage(0u);
+        return;
+    }
+
+    memcpy((void*)0x037F8000, driver, copyBytes);
+    if (copyBytes < kArm7DldiIwramCapacity)
+    {
+        memset(reinterpret_cast<uint8_t*>(0x037F8000) + copyBytes, 0, kArm7DldiIwramCapacity - copyBytes);
+    }
+
     bool result = _DLDI_startup_ptr();
     SendResponseMessage(result ? 1u : 0u);
 }

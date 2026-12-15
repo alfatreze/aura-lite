@@ -537,7 +537,8 @@ MoveSaveOutcome ProfileService::CopyOrMoveDsSaveDetailed(
     const char* gameCode,
     const char* fromUid,
     const char* toUid,
-    bool moveFile)
+    bool moveFile,
+    u8 saveSlot)
 {
     sLastMoveResult = MoveSaveOutcome::Failed;
     if (!romPath || romPath[0] == '\0' || !fromUid || fromUid[0] == '\0' || !toUid || toUid[0] == '\0')
@@ -548,15 +549,38 @@ MoveSaveOutcome ProfileService::CopyOrMoveDsSaveDetailed(
 
     char srcPath[260]{};
     char dstPath[260]{};
-    if (!aura_resolve_effective_ds_sav_path(fromIsOwner, fromUid, gameCode, romPath, srcPath, sizeof(srcPath)))
+    if (!aura_resolve_ds_slot_save_path(fromIsOwner, fromUid, gameCode, romPath, saveSlot, srcPath, sizeof(srcPath)))
         return sLastMoveResult;
-    if (!aura_resolve_effective_ds_sav_path(toIsOwner, toUid, gameCode, romPath, dstPath, sizeof(dstPath)))
+    if (!aura_resolve_ds_slot_save_path(toIsOwner, toUid, gameCode, romPath, saveSlot, dstPath, sizeof(dstPath)))
         return sLastMoveResult;
 
     if (strcasecmp(srcPath, dstPath) == 0)
     {
         sLastMoveResult = moveFile ? MoveSaveOutcome::Moved : MoveSaveOutcome::Copied;
         return sLastMoveResult;
+    }
+
+    u32 srcSize = 0;
+    u64 srcHash = 0;
+    if (!AtomicFatFile::ComputeFileSizeAndFnv1a64(srcPath, srcSize, srcHash))
+        return sLastMoveResult;
+
+    // Preserve any differing pre-existing destination save as <dst>.prev.sav before replacing.
+    FILINFO dstSt{};
+    if (f_stat(dstPath, &dstSt) == FR_OK && (dstSt.fattrib & AM_DIR) == 0)
+    {
+        u32 dstSize = 0;
+        u64 dstHash = 0;
+        const bool dstHasHash = AtomicFatFile::ComputeFileSizeAndFnv1a64(dstPath, dstSize, dstHash);
+        if (!dstHasHash || dstSize != srcSize || dstHash != srcHash)
+        {
+            char prevPath[304]{};
+            const int prevLen = mini_snprintf(prevPath, sizeof(prevPath), "%s.prev.sav", dstPath);
+            if (prevLen <= 0 || prevLen >= static_cast<int>(sizeof(prevPath)))
+                return sLastMoveResult;
+            if (!AtomicFatFile::CopyAndVerify(dstPath, prevPath))
+                return sLastMoveResult;
+        }
     }
 
     // Never unlink srcPath until dstPath has been independently reopened and verified (size + FNV-1a).
@@ -568,6 +592,9 @@ MoveSaveOutcome ProfileService::CopyOrMoveDsSaveDetailed(
         sLastMoveResult = MoveSaveOutcome::Copied;
         return sLastMoveResult;
     }
+
+    if (!AtomicFatFile::ValidateFileSizeAndFnv1a64(dstPath, srcSize, srcHash))
+        return sLastMoveResult;
 
     sLastMoveResult = (f_unlink(srcPath) == FR_OK)
         ? MoveSaveOutcome::Moved
@@ -601,9 +628,10 @@ bool ProfileService::CopyOrMoveDsSaveBetweenProfiles(
     const char* gameCode,
     const char* fromUid,
     const char* toUid,
-    bool moveFile)
+    bool moveFile,
+    u8 saveSlot)
 {
-    const MoveSaveOutcome outcome = CopyOrMoveDsSaveDetailed(romPath, gameCode, fromUid, toUid, moveFile);
+    const MoveSaveOutcome outcome = CopyOrMoveDsSaveDetailed(romPath, gameCode, fromUid, toUid, moveFile, saveSlot);
     return outcome == MoveSaveOutcome::Copied || outcome == MoveSaveOutcome::Moved;
 }
 

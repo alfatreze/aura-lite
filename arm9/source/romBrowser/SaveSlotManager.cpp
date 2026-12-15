@@ -1,92 +1,195 @@
 #include "common.h"
-#include <memory>
 #include <string.h>
+#include "aura/aura_resolve_save.h"
 #include "core/mini-printf.h"
 #include "core/StringUtil.h"
+#include "fat/AtomicFatFile.h"
 #include "fat/ff.h"
-#include "fat/File.h"
 #include "SaveSlotManager.h"
 
 namespace
 {
-    void extractStem(const char* fileName, char* outStem, u32 maxLen)
+    void extractStem(const char* fileNameOrPath, char* outStem, u32 maxLen)
     {
-        StringUtil::Copy(outStem, fileName, maxLen);
+        if (!fileNameOrPath || !outStem || maxLen == 0)
+            return;
+        const char* slash = strrchr(fileNameOrPath, '/');
+        const char* base = slash ? (slash + 1) : fileNameOrPath;
+        StringUtil::Copy(outStem, base, maxLen);
         char* dot = strrchr(outStem, '.');
         if (dot && dot > outStem)
             *dot = 0;
     }
+
+    bool isRegularFile(const char* path)
+    {
+        if (!path || path[0] == '\0')
+            return false;
+        FILINFO st{};
+        return f_stat(path, &st) == FR_OK && (st.fattrib & AM_DIR) == 0;
+    }
 }
 
-void SaveSlotManager::BuildSavePathForRom(const char* romPath, u8 saveSlot, char* outPath, u32 maxLen)
+bool SaveSlotManager::BuildSavePathForRom(
+    bool isOwner,
+    const char* uid8,
+    const char* gameCode4,
+    const char* romPath,
+    u8 saveSlot,
+    char* outPath,
+    u32 maxLen)
 {
-    StringUtil::Copy(outPath, romPath, maxLen);
-    char* lastSlash = strrchr(outPath, '/');
-    char* lastDot = strrchr(lastSlash ? lastSlash + 1 : outPath, '.');
-    if (lastDot)
-        *lastDot = 0;
+    if (!romPath || !outPath || maxLen == 0)
+        return false;
+    return aura_resolve_ds_slot_save_path(isOwner, uid8, gameCode4, romPath, saveSlot, outPath, maxLen);
+}
 
-    char ext[8];
+bool SaveSlotManager::DiscoverLegacyCrc8Save(
+    bool isOwner,
+    const char* uid8,
+    const char* gameCode4,
+    const char* romPath,
+    u8 saveSlot,
+    LegacySaveConflict& outConflict)
+{
+    outConflict = LegacySaveConflict{};
+    if (isOwner || !romPath || romPath[0] == '\0')
+        return false;
+
+    if (!aura_resolve_ds_slot_save_path(
+            false, uid8, gameCode4, romPath, saveSlot,
+            outConflict.canonicalPath, sizeof(outConflict.canonicalPath)))
+    {
+        return false;
+    }
+
+    if (!aura_resolve_legacy_crc8_save(
+            uid8, gameCode4, romPath,
+            outConflict.legacyCrc8Path, sizeof(outConflict.legacyCrc8Path)))
+    {
+        return false;
+    }
+
     if (saveSlot > 0 && saveSlot <= 3)
-        mini_snprintf(ext, sizeof(ext), ".sav%u", saveSlot);
-    else
-        StringUtil::Copy(ext, ".sav", sizeof(ext));
+    {
+        const size_t len = strlen(outConflict.legacyCrc8Path);
+        if (len + 2 <= sizeof(outConflict.legacyCrc8Path))
+        {
+            outConflict.legacyCrc8Path[len] = static_cast<char>('0' + saveSlot);
+            outConflict.legacyCrc8Path[len + 1] = '\0';
+        }
+    }
 
-    strlcat(outPath, ext, maxLen);
+    outConflict.canonicalExists = isRegularFile(outConflict.canonicalPath);
+    outConflict.legacyCrc8Exists = isRegularFile(outConflict.legacyCrc8Path);
+    outConflict.needsReview = outConflict.legacyCrc8Exists && !outConflict.canonicalExists;
+    return outConflict.needsReview;
 }
 
-bool SaveSlotManager::BackupSave(const char* romPath, const char* fileName, u8 saveSlot,
-    char* outStatus, u32 maxLen)
+bool SaveSlotManager::BackupSave(
+    bool isOwner,
+    const char* uid8,
+    const char* gameCode4,
+    const char* romPath,
+    const char* fileName,
+    u8 saveSlot,
+    char* outStatus,
+    u32 maxLen)
 {
-    char srcSavePath[256];
-    BuildSavePathForRom(romPath, saveSlot, srcSavePath, sizeof(srcSavePath));
+    if (!outStatus || maxLen == 0)
+        return false;
+    if (!romPath || romPath[0] == '\0')
+    {
+        StringUtil::Copy(outStatus, "Invalid ROM path", maxLen);
+        return false;
+    }
 
-    auto srcFile = std::make_unique<File>();
-    if (srcFile->Open(srcSavePath, FA_READ | FA_OPEN_EXISTING) != FR_OK)
+    char srcSavePath[256]{};
+    if (!BuildSavePathForRom(isOwner, uid8, gameCode4, romPath, saveSlot, srcSavePath, sizeof(srcSavePath)))
+    {
+        StringUtil::Copy(outStatus, "Invalid save path", maxLen);
+        return false;
+    }
+
+    u32 srcSize = 0;
+    u64 srcHash = 0;
+    if (!isRegularFile(srcSavePath) || !AtomicFatFile::ComputeFileSizeAndFnv1a64(srcSavePath, srcSize, srcHash))
     {
         StringUtil::Copy(outStatus, "No .sav found", maxLen);
         return false;
     }
 
-    f_mkdir("/_pico");
-    f_mkdir("/_pico/backups");
-
-    char stem[160];
-    extractStem(fileName, stem, sizeof(stem));
-
-    char dstPath[256];
-    if (saveSlot > 0)
-        mini_snprintf(dstPath, sizeof(dstPath), "/_pico/backups/%s_s%u.sav", stem, saveSlot);
-    else
-        mini_snprintf(dstPath, sizeof(dstPath), "/_pico/backups/%s.sav", stem);
-
-    auto dstFile = std::make_unique<File>();
-    if (dstFile->Open(dstPath, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
+    char dstPath[256]{};
+    int dstLen = 0;
+    if (isOwner)
     {
-        StringUtil::Copy(outStatus, "Backup write err", maxLen);
+        char stem[160]{};
+        extractStem((fileName && fileName[0] != '\0') ? fileName : romPath, stem, sizeof(stem));
+        if (saveSlot > 0 && saveSlot <= 3)
+            dstLen = mini_snprintf(dstPath, sizeof(dstPath), "/_pico/backups/%s_s%u.sav", stem, static_cast<unsigned>(saveSlot));
+        else
+            dstLen = mini_snprintf(dstPath, sizeof(dstPath), "/_pico/backups/%s.sav", stem);
+    }
+    else
+    {
+        char cleanUid[9]{};
+        aura_sanitize_uid8(uid8, cleanUid);
+        char cleanCode[5]{};
+        aura_sanitize_gamecode4(gameCode4, cleanCode);
+        const uint32_t hash32 = aura_fnv32_path(romPath);
+        if (saveSlot > 0 && saveSlot <= 3)
+        {
+            dstLen = mini_snprintf(
+                dstPath, sizeof(dstPath),
+                "/_aura/p/%s/backups/%s_%08x_s%u.sav",
+                cleanUid, cleanCode, static_cast<unsigned>(hash32), static_cast<unsigned>(saveSlot));
+        }
+        else
+        {
+            dstLen = mini_snprintf(
+                dstPath, sizeof(dstPath),
+                "/_aura/p/%s/backups/%s_%08x.sav",
+                cleanUid, cleanCode, static_cast<unsigned>(hash32));
+        }
+    }
+
+    if (dstLen <= 0 || dstLen >= static_cast<int>(sizeof(dstPath)))
+    {
+        StringUtil::Copy(outStatus, "Backup path err", maxLen);
         return false;
     }
 
-    constexpr u32 CHUNK_SIZE = 4096;
-    auto buffer = std::make_unique_for_overwrite<u8[]>(CHUNK_SIZE);
-    u32 remaining = srcFile->GetSize();
-    bool ok = true;
-    while (remaining > 0)
-    {
-        u32 toRead = remaining < CHUNK_SIZE ? remaining : CHUNK_SIZE;
-        u32 readBytes = 0;
-        u32 writtenBytes = 0;
-        if (srcFile->Read(buffer.get(), toRead, readBytes) != FR_OK || readBytes == 0 ||
-            dstFile->Write(buffer.get(), readBytes, writtenBytes) != FR_OK || writtenBytes != readBytes)
-        {
-            ok = false;
-            break;
-        }
-        remaining -= readBytes;
-    }
-    dstFile->Close();
-    srcFile->Close();
+    AtomicFatFile::EnsureParentDirectories(dstPath);
 
-    StringUtil::Copy(outStatus, ok ? "Backup saved!" : "Backup failed", maxLen);
-    return ok;
+    if (isRegularFile(dstPath))
+    {
+        u32 dstSize = 0;
+        u64 dstHash = 0;
+        const bool dstOk = AtomicFatFile::ComputeFileSizeAndFnv1a64(dstPath, dstSize, dstHash);
+        if (!dstOk || dstSize != srcSize || dstHash != srcHash)
+        {
+            char prevPath[280]{};
+            const int prevLen = mini_snprintf(prevPath, sizeof(prevPath), "%s.prev.sav", dstPath);
+            if (prevLen <= 0 || prevLen >= static_cast<int>(sizeof(prevPath)) ||
+                !AtomicFatFile::CopyAndVerify(dstPath, prevPath))
+            {
+                StringUtil::Copy(outStatus, "Backup prev err", maxLen);
+                return false;
+            }
+        }
+        else
+        {
+            StringUtil::Copy(outStatus, "Backup saved!", maxLen);
+            return true;
+        }
+    }
+
+    if (!AtomicFatFile::CopyAndVerify(srcSavePath, dstPath))
+    {
+        StringUtil::Copy(outStatus, "Backup failed", maxLen);
+        return false;
+    }
+
+    StringUtil::Copy(outStatus, "Backup saved!", maxLen);
+    return true;
 }

@@ -34,6 +34,21 @@
 #include "services/loader/LoaderCaps.h"
 #include "RomBrowserController.h"
 
+static void readNdsGameCode4(const char* romPath, char outCode[5])
+{
+    char raw[5]{};
+    File f;
+    if (romPath && f.Open(romPath, FA_READ | FA_OPEN_EXISTING) == FR_OK)
+    {
+        if (f.Seek(0xC) == FR_OK)
+        {
+            f.ReadExact(raw, 4);
+        }
+        f.Close();
+    }
+    aura_sanitize_gamecode4(raw, outCode);
+}
+
 RomBrowserController::RomBrowserController(
     IAppSettingsService* appSettingsService, TaskQueueBase* ioTaskQueue,
     TaskQueueBase* bgTaskQueue)
@@ -583,8 +598,25 @@ bool RomBrowserController::BackupGameSave(const FileInfo& fileInfo, char* outSta
 {
     char fullPath[256];
     GetFullPathForFile(fileInfo, fullPath, sizeof(fullPath));
-    u8 slot = GetGameSaveSlot(fileInfo);
-    bool ok = SaveSlotManager::BackupSave(fullPath, fileInfo.GetFileName(), slot, outStatus, maxLen);
+    const u8 slot = GetGameSaveSlot(fileInfo);
+    const auto& activeProfile = _profileService.GetActiveProfile();
+    const bool isNdsRom = (fileInfo.GetFileType() == &NdsFileType::sInstance);
+    char gameCode4[5]{};
+    if (isNdsRom)
+        readNdsGameCode4(fullPath, gameCode4);
+    else
+        aura_sanitize_gamecode4(nullptr, gameCode4);
+
+    const bool effectiveOwner = activeProfile.isOwner || !isNdsRom;
+    const bool ok = SaveSlotManager::BackupSave(
+        effectiveOwner,
+        activeProfile.uid8.c_str(),
+        gameCode4,
+        fullPath,
+        fileInfo.GetFileName(),
+        slot,
+        outStatus,
+        maxLen);
     gUiSoundService.Play(ok ? UiSound::Confirm : UiSound::Cancel);
     return ok;
 }
@@ -1382,21 +1414,6 @@ void RomBrowserController::UpdateLastUsedFilepath()
     _appSettingsService->Save();
 }
 
-static void readNdsGameCode4(const char* romPath, char outCode[5])
-{
-    char raw[5]{};
-    File f;
-    if (romPath && f.Open(romPath, FA_READ | FA_OPEN_EXISTING) == FR_OK)
-    {
-        if (f.Seek(0xC) == FR_OK)
-        {
-            f.ReadExact(raw, 4);
-        }
-        f.Close();
-    }
-    aura_sanitize_gamecode4(raw, outCode);
-}
-
 void RomBrowserController::SetPicoLoaderParams() const
 {
     auto loadParams = pload_getLoadParams();
@@ -1412,17 +1429,21 @@ void RomBrowserController::SetPicoLoaderParams() const
         : AURA_DEFAULT_QUICK_RETURN;
 
     const bool isNdsRom = (_triggerFileInfo.GetFileType() == &NdsFileType::sInstance);
-    char ownerSlotSavePath[256]{};
+    char gameCode4[5]{};
+    u8 saveSlot = 0;
+    char slotSavePath[256]{};
     if (isNdsRom)
     {
-        if (isOwner)
+        readNdsGameCode4(_navigatePath, gameCode4);
         {
             AppSettingsGuard lock(_appSettingsService);
             const auto* meta = _appSettingsService->GetAppSettings().FindGameMeta(_navigatePath);
-            if (meta && meta->saveSlot > 0)
+            if (meta && meta->saveSlot > 0 && meta->saveSlot <= 3)
             {
-                SaveSlotManager::BuildSavePathForRom(_navigatePath, meta->saveSlot,
-                    ownerSlotSavePath, sizeof(ownerSlotSavePath));
+                saveSlot = meta->saveSlot;
+                SaveSlotManager::BuildSavePathForRom(
+                    isOwner, activeUid, gameCode4, _navigatePath, saveSlot,
+                    slotSavePath, sizeof(slotSavePath));
             }
         }
 
@@ -1455,22 +1476,27 @@ void RomBrowserController::SetPicoLoaderParams() const
         }
         if (isNdsRom)
         {
-            char gameCode4[5]{};
-            readNdsGameCode4(_navigatePath, gameCode4);
+            LegacySaveConflict legacyConflict{};
+            if (SaveSlotManager::DiscoverLegacyCrc8Save(
+                    isOwner, activeUid, gameCode4, _navigatePath, saveSlot, legacyConflict))
+            {
+                const_cast<RomBrowserController*>(this)->ShowToast("Legacy CRC8 save kept safe");
+            }
             char launchErr[64]{};
             if (!PreparePicoLoaderNdsLaunch(
                     activeUid,
                     isOwner,
                     _navigatePath,
                     gameCode4,
-                    isOwner ? ownerSlotSavePath : nullptr,
+                    isOwner ? slotSavePath : nullptr,
                     quickReturnMask,
                     0,
                     0,
                     loadParams->savePath,
                     sizeof(loadParams->savePath),
                     launchErr,
-                    sizeof(launchErr)))
+                    sizeof(launchErr),
+                    saveSlot))
             {
                 gUiSoundService.Play(UiSound::Cancel);
                 const_cast<RomBrowserController*>(this)->ShowToast(launchErr[0] ? launchErr : "Launch prep failed");
