@@ -1,5 +1,6 @@
 #pragma once
 #include <memory>
+#include <string>
 #include <vector>
 #include "gui/input/InputRepeater.h"
 #include "gui/input/PadInputSource.h"
@@ -26,6 +27,8 @@ private:
     struct StatItem
     {
         char title[48];
+        std::string id;
+        bool localLaunch;
         u32 playCount;
         u32 playMinutes;
         u16 firstPlayedDate;
@@ -71,6 +74,9 @@ private:
     u32 _favoritesCount = 0;
     u16 _maxDayCount = 0;
     bool _activityError = false;
+    bool _enterMinutes = false;
+    int _extraMinutes = 0;
+    const char* _logResult = nullptr;
 
     int _tab = 0; // 0 = Ranking, 1 = Recent
     int _selectedIdx = 0;

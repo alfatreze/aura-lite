@@ -133,6 +133,8 @@ void ActivityLogProcess::LoadStats()
                 StringUtil::CleanRomDisplayName(item.title, extractFileName(entry.id.c_str()), sizeof(item.title));
             else
                 StringUtil::Copy(item.title, entry.title.c_str(), sizeof(item.title));
+            item.id = entry.id;
+            item.localLaunch = entry.pathHash != 0 && entry.playCount > 0;
             item.playMinutes = entry.playMinutes;
             item.playCount = entry.playCount;
             item.firstPlayedDate = entry.firstPlayedDate;
@@ -275,7 +277,12 @@ void ActivityLogProcess::RenderTopScreen()
         char lastStr[12];
         formatPackedDate(sel.lastPlayedDate, lastStr, sizeof(lastStr));
         char metaLine[64];
-        if (sel.lastPlayedDate)
+        if (_enterMinutes)
+            mini_snprintf(metaLine, sizeof(metaLine), "Add %u min to %u recorded min?",
+                static_cast<unsigned>(_extraMinutes), static_cast<unsigned>(sel.playMinutes));
+        else if (!sel.playMinutes)
+            mini_snprintf(metaLine, sizeof(metaLine), "%u launches  Time not reported", static_cast<unsigned>(sel.playCount));
+        else if (sel.lastPlayedDate)
             mini_snprintf(metaLine, sizeof(metaLine), "%u plays  %u min  Last %s",
                 static_cast<unsigned>(sel.playCount), static_cast<unsigned>(sel.playMinutes), lastStr);
         else
@@ -285,7 +292,10 @@ void ActivityLogProcess::RenderTopScreen()
     }
 
     // Cleanly positioned outside cards with zero collision
-    BitmapCanvas::DrawTextCenteredAA(buf, kFontCaption, 128, 177, "Pad/Tap: Select   L/R: Tab   B: Exit", _pal.muted);
+    const bool mayLog = !items.empty() && items[_selectedIdx].localLaunch && !_activityError;
+    const char* hint = _enterMinutes ? "Pad: +/-1 or 10   A: Add   B: Cancel" :
+        _logResult ? _logResult : mayLog ? "Y: Add missing time   L/R: Tab   B: Exit" : "Loader returns + logged time   B: Exit";
+    BitmapCanvas::DrawTextCenteredAA(buf, kFontCaption, 128, 177, hint, _pal.muted);
 
     DC_FlushRange(buf, 256 * 192 * 2);
 }
@@ -392,6 +402,38 @@ void ActivityLogProcess::Run()
         bool redraw = false;
         const auto& items = ActiveItems();
         int count = static_cast<int>(items.size());
+
+        if (_enterMinutes || (count && !_activityError && items[_selectedIdx].localLaunch &&
+            _inputRepeater.Triggered(InputKey::Y)))
+        {
+            _penDown = false;
+            _logResult = nullptr;
+            if (!_enterMinutes) {
+                _enterMinutes = true;
+                _extraMinutes = 0;
+            } else if (_inputRepeater.Triggered(InputKey::B) || _inputRepeater.Triggered(InputKey::Start)) {
+                _enterMinutes = false;
+            } else if (_inputRepeater.Triggered(InputKey::A) && _extraMinutes > 0) {
+                const auto& item = items[_selectedIdx];
+                const bool saved = AddProfileMinutes(ViewerRequest::GetTargetPath(), item.id, item.playMinutes,
+                                                     static_cast<u32>(_extraMinutes));
+                _enterMinutes = false;
+                _logResult = saved ? "Time saved for this player" : "Time unchanged. Check this profile.";
+                LoadStats();
+            } else {
+                int delta = 0;
+                if (_inputRepeater.Triggered(InputKey::DpadUp)) delta = 1;
+                if (_inputRepeater.Triggered(InputKey::DpadDown)) delta = -1;
+                if (_inputRepeater.Triggered(InputKey::DpadRight)) delta = 10;
+                if (_inputRepeater.Triggered(InputKey::DpadLeft)) delta = -10;
+                if (!delta) continue;
+                _extraMinutes = std::clamp(_extraMinutes + delta, 0, 1440);
+            }
+            RenderTopScreen();
+            RenderBottomScreen();
+            display.Present(_topBackBuf.get(), _bottomBackBuf.get());
+            continue;
+        }
 
         if (_inputRepeater.Triggered(InputKey::B) || _inputRepeater.Triggered(InputKey::Start))
         {
@@ -506,6 +548,7 @@ void ActivityLogProcess::Run()
 
         if (redraw)
         {
+            _logResult = nullptr;
             RenderTopScreen();
             RenderBottomScreen();
             display.Present(_topBackBuf.get(), _bottomBackBuf.get());

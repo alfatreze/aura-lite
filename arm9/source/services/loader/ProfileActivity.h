@@ -19,5 +19,6 @@ struct ProfileActivity {
 };
 
 bool LoadProfileActivity(const char* uid, ProfileActivity& out);
+bool AddProfileMinutes(const char* uid, const std::string& id, u32 previous, u32 extra);
 bool RecordProfileLaunch(const char* uid, const char* gameCode, const char* path, u16 today);
 void ApplyProfilePlayCounts(const ProfileActivity& activity, AppSettings& settings);

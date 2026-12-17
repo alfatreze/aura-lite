@@ -1003,6 +1003,10 @@ bool RecordRasalopaPlaytimeSessionForProfile(
         return true;
     }
 
+    if (durationMinutes > INT32_MAX) return false;
+    for (const auto& entry : doc.entries) {
+        if (entry.id == gameCode && (entry.playMinutes > INT32_MAX - durationMinutes || entry.playCount >= INT32_MAX)) return false;
+    }
     if (!aura::CreditPlaytimeSessionIdempotent(doc, gameCode, durationMinutes, sidView))
         return false;
 
@@ -1194,8 +1198,12 @@ bool ConsumeLaunchStateAndCreditPlaytime(u32 playFrames, AuraLaunchState* outCon
         return false;
     }
 
-    const u32 effectiveFrames = (playFrames > 0u) ? playFrames : st.playFramesPending;
-    if (playFrames > 0u && st.playFramesPending != playFrames)
+    // A previous attempt can have stored the measurement durably before a power loss.
+    // Reboots must not replace it with a different loader response.
+    const u32 effectiveFrames = st.playFramesPending ? st.playFramesPending : playFrames;
+    if (effectiveFrames > 24u * 60u * 3600u ||
+        resolveCanonicalPlaytimeUid8(st.uid8) != st.uid8) return false;
+    if (playFrames > 0u && !st.playFramesPending)
     {
         st.playFramesPending = playFrames;
         if (!SaveAuraLaunchStateAtomic(st))
@@ -1216,10 +1224,16 @@ bool ConsumeLaunchStateAndCreditPlaytime(u32 playFrames, AuraLaunchState* outCon
         return AckAuraLaunchState();
     }
 
-    u32 minutes = effectiveFrames / 3600u;
-    if (minutes == 0)
-        minutes = 1u;
-
+    // No clock subtraction. Only whole minutes actually returned by the loader count.
+    // Older launch records lack a session ID. Derive a stable replay key for those.
+    if (!st.sessionId[0]) {
+        u32 hash = fnv1a32Update(2166136261u, st.romPath, strlen(st.romPath));
+        hash = fnv1a32Update(hash, st.gameCode, strlen(st.gameCode));
+        hash = fnv1a32Update(hash, &st.launchedAtUtc, sizeof(st.launchedAtUtc));
+        hash = fnv1a32Update(hash, &effectiveFrames, sizeof(effectiveFrames));
+        mini_snprintf(st.sessionId, sizeof(st.sessionId), "legacy_%08lx", static_cast<unsigned long>(hash));
+    }
+    const u32 minutes = effectiveFrames / 3600u;
     if (!RecordRasalopaPlaytimeSessionForProfile(st.uid8, st.gameCode, minutes, st.sessionId))
         return false;
 
@@ -1389,6 +1403,40 @@ bool LoadProfileActivity(const char* uid, ProfileActivity& out)
     }
     out = std::move(activity);
     return true;
+}
+
+bool AddProfileMinutes(const char* uid, const std::string& id, u32 previous, u32 extra)
+{
+    if (!uid || !*uid || id.empty() || !extra || extra > 1440 ||
+        resolveCanonicalPlaytimeUid8(uid) != uid || previous > INT32_MAX - extra) return false;
+    ProfileActivity activity;
+    std::string file;
+    if (!localActivity(uid, file, activity) ||
+        std::none_of(activity.games.begin(), activity.games.end(), [&](const auto& row) {
+            return row.id == id && row.playCount;
+        })) return false;
+
+    // Do not mix hand-entered minutes with a return receipt awaiting recovery.
+    AuraLaunchState pending{};
+    if (LoadAuraLaunchStatePeekStatus(pending) != AURA_LAUNCH_PEEK_MISSING) return false;
+    aura::ProfilePlaytimeDoc doc;
+    bool existed = false, migrated = false;
+    if (!loadOrMigratePlaytimeDoc(uid, doc, existed, migrated) ||
+        doc.uid8 != uid || doc.schemaVersion != doc.kSchemaVersion) return false;
+    aura::ProfilePlaytimeEntry* found = nullptr;
+    for (auto& row : doc.entries) {
+        if (row.id != id) continue;
+        if (found || row.playMinutes != previous) return false;
+        found = &row;
+    }
+    if (found) found->playMinutes += extra;
+    else if (!previous) doc.entries.push_back({id, 0, extra});
+    else return false;
+    const auto raw = aura::SerializeProfilePlaytimeJson(doc);
+    if (raw.size() > kMaxPlaytimeFileBytes) return false;
+    const auto path = aura::ProfilePaths::PlaytimePath(uid);
+    return AtomicFatFile::WriteValidated(path.c_str(), raw.data(), static_cast<u32>(raw.size()),
+        validatePlaytimeJsonFile, nullptr);
 }
 
 bool RecordProfileLaunch(const char* uid, const char* gameCode, const char* path, u16 today)

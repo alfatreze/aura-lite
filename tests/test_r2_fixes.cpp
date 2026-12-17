@@ -472,6 +472,13 @@ TEST_CASE(R2Fixes, P2_01_PendingFramesPersistedAndTransientPeekPreservesState)
         static_cast<int>(AURA_LAUNCH_PEEK_OK));
     EXPECT_EQ(pendingPeek.playFramesPending, 7200u);
 
+    // A conflicting second loader return cannot replace the first durable receipt.
+    HostFs::MutableFaults().failWriteContains = "playtime.json.part";
+    EXPECT_FALSE(ConsumeLaunchStateAndCreditPlaytime(36000u, nullptr));
+    HostFs::ResetFaults();
+    EXPECT_EQ(static_cast<int>(LoadAuraLaunchStatePeekStatus(pendingPeek)), static_cast<int>(AURA_LAUNCH_PEEK_OK));
+    EXPECT_EQ(pendingPeek.playFramesPending, 7200u);
+
     // 3. Reboot WITHOUT playframes= argument (playFrames = 0): recovers playFramesPending=7200, credits 2 min, acks!
     EXPECT_TRUE(ConsumeLaunchStateAndCreditPlaytime(0u, nullptr));
     EXPECT_NE(f_stat("/_aura/state/launch.json", &st), FR_OK);

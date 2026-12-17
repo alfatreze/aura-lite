@@ -191,7 +191,7 @@ TEST_CASE(AuraLiteV02, PlayframesAndLaunchJsonConsumptionCreditsExactUid8)
     const char* argvAbsent[] = { "sd:/LAUNCHER.nds" };
     EXPECT_FALSE(aura_parse_playframes_arg(1, argvAbsent, &parsedFrames));
 
-    // 2. Stage launch.json for secondary profile "kid00002" playing PKMN, return with sub-minute playframes=180 -> 1 min
+    // 2. Stage launch.json for secondary profile "kid00002" playing PKMN, return with sub-minute playframes=180 -> no full minute
     AuraLaunchState launch{};
     snprintf(launch.uid8, sizeof(launch.uid8), "%s", "kid00002");
     snprintf(launch.romPath, sizeof(launch.romPath), "%s", "/roms/nds/Pokemon Platinum.nds");
@@ -213,16 +213,16 @@ TEST_CASE(AuraLiteV02, PlayframesAndLaunchJsonConsumptionCreditsExactUid8)
     EXPECT_STREQ(consumed.gameCode, "CPUE");
     // launch.json must be consumed (deleted) so stale state cannot be re-credited
     EXPECT_NE(f_stat("/_aura/state/launch.json", &stLaunch), FR_OK);
-    // Exact launching uid8 credited 1 min; owner and unrelated profiles remain at 0
-    EXPECT_EQ(LoadRasalopaPlaytimeTotalForProfile("kid00002", "CPUE"), 1u);
+    // Three seconds is not a full minute. No other player is credited.
+    EXPECT_EQ(LoadRasalopaPlaytimeTotalForProfile("kid00002", "CPUE"), 0u);
     EXPECT_EQ(LoadRasalopaPlaytimeTotal("CPUE"), 0u);
     EXPECT_EQ(LoadRasalopaPlaytimeTotalForProfile("other003", "CPUE"), 0u);
 
-    // 3. Second session for kid00002 with 7200 frames (2 min) -> accumulates to 3 min
+    // 3. Second session for kid00002 with 7200 frames (2 min) -> accumulates to 2 min
     EXPECT_TRUE(SaveAuraLaunchStateAtomic(launch));
     const char* argvTwoMin[] = { "sd:/LAUNCHER.nds", "playframes=7200" };
     EXPECT_TRUE(ProcessBootPlaytimeReturn(2, argvTwoMin, &consumed));
-    EXPECT_EQ(LoadRasalopaPlaytimeTotalForProfile("kid00002", "CPUE"), 3u);
+    EXPECT_EQ(LoadRasalopaPlaytimeTotalForProfile("kid00002", "CPUE"), 2u);
     EXPECT_EQ(LoadRasalopaPlaytimeTotal("CPUE"), 0u);
 
     // 4. Owner launch credits owner /_aura/playtime.txt without touching kid00002

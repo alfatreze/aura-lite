@@ -69,7 +69,7 @@ bool AckAuraLaunchState();
 /// @brief Loads and consumes (deletes) /_aura/state/launch.json.
 bool LoadAndConsumeAuraLaunchState(AuraLaunchState& outState);
 
-/// @brief Consumes /_aura/state/launch.json and credits playtime (frames / 3600, min 1 if frames > 0) to the launching profile + gameCode.
+/// @brief Consumes /_aura/state/launch.json and credits playtime (whole minutes from returned frames / 3600) to the launching profile + gameCode.
 bool ConsumeLaunchStateAndCreditPlaytime(u32 playFrames, AuraLaunchState* outConsumedState = nullptr);
 
 /// @brief Parses playframes=<N> from argv and consumes /_aura/state/launch.json to credit playtime.

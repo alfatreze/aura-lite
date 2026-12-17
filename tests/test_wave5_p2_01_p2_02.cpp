@@ -373,6 +373,15 @@ TEST_CASE(Audit, ActivityIsIsolatedAndMergesOnlyTheSelectedPlayersPlaytime)
         EXPECT_EQ(activity.games[1].lastPlayedDate,0);
         EXPECT_EQ(activity.days[0].launches,2u);
     }
+    cleanupWithSidecars("/_aura/state/launch.json");
+    EXPECT_FALSE(AddProfileMinutes(guest, "EFGH", 12u, 1441u));
+    EXPECT_FALSE(AddProfileMinutes(owner, "EFGH", 12u, 5u));
+    EXPECT_TRUE(AddProfileMinutes(guest, "EFGH", 12u, 5u));
+    EXPECT_FALSE(AddProfileMinutes(guest, "EFGH", 12u, 5u));
+    EXPECT_EQ(LoadRasalopaPlaytimeTotalForProfile(guest, "EFGH"), 17u);
+    EXPECT_EQ(LoadRasalopaPlaytimeTotalForProfile(owner, "ABCD"), 30u);
+    EXPECT_TRUE(LoadProfileActivity(guest, activity));
+    EXPECT_EQ(activity.games[0].playCount,2u);
     AppSettings settings;
     settings.GetOrCreateGameMeta("/roms/Owner.nds").playCount = 99;
     settings.GetOrCreateGameMeta("/roms/Guest.nds").playCount = 88;
