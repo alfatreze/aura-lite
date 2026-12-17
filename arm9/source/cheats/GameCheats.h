@@ -1,4 +1,6 @@
 #pragma once
+#include <memory>
+#include <utility>
 #include "CheatEntry.h"
 
 /// @brief Class holding the cheats for a game.

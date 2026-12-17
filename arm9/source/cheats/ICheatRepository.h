@@ -1,4 +1,5 @@
 #pragma once
+#include <memory>
 #include "GameCheats.h"
 #include "fat/FastFileRef.h"
 
