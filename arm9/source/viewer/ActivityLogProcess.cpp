@@ -12,6 +12,8 @@
 #include "BitmapCanvas.h"
 #include "DualScreenBitmapDisplay.h"
 #include "ActivityLogProcess.h"
+#include "ViewerRequest.h"
+#include "services/loader/ProfileActivity.h"
 
 namespace
 {
@@ -101,10 +103,14 @@ void ActivityLogProcess::LoadStats()
 
     {
         AppSettingsGuard lock(&_appSettingsService);
-        const auto& settings = _appSettingsService.GetAppSettings();
-        _favoritesCount = settings.favorites.size();
-
-        u16 anchorPacked = settings.ResolveActivityAnchorDate(
+        _favoritesCount = _appSettingsService.GetAppSettings().favorites.size();
+    }
+    {
+        ProfileActivity activity;
+        _activityError = !LoadProfileActivity(ViewerRequest::GetTargetPath(), activity);
+        AppSettings dates;
+        dates.dailyLog.swap(activity.days);
+        u16 anchorPacked = dates.ResolveActivityAnchorDate(
             static_cast<u16>(2000 + dt.date.year), dt.date.month, dt.date.monthDay);
 
         u16 y = 2000;
@@ -118,21 +124,24 @@ void ActivityLogProcess::LoadStats()
             AppSettings::StepDateBack(y, m, d);
         }
 
-        for (const auto& entry : settings.gameMeta)
+        for (const auto& entry : activity.games)
         {
-            if (entry.playCount == 0)
-                continue;
-            _totalPlays += entry.playCount;
+            _totalPlays += std::min(static_cast<u32>(UINT32_MAX - _totalPlays), entry.playCount);
 
             StatItem item { };
-            StringUtil::CleanRomDisplayName(item.title, extractFileName(entry.path.GetString()), sizeof(item.title));
+            if (entry.title.empty())
+                StringUtil::CleanRomDisplayName(item.title, extractFileName(entry.id.c_str()), sizeof(item.title));
+            else
+                StringUtil::Copy(item.title, entry.title.c_str(), sizeof(item.title));
+            item.playMinutes = entry.playMinutes;
             item.playCount = entry.playCount;
             item.firstPlayedDate = entry.firstPlayedDate;
             item.lastPlayedDate = entry.lastPlayedDate;
             _rankingItems.push_back(item);
+            if (item.lastPlayedDate) _recentItems.push_back(item);
         }
 
-        for (const auto& dl : settings.dailyLog)
+        for (const auto& dl : dates.dailyLog)
         {
             for (int i = 0; i < 14; ++i)
             {
@@ -145,14 +154,14 @@ void ActivityLogProcess::LoadStats()
         }
     }
 
-    _maxDayCount = 1;
+    _maxDayCount = 0;
     for (int i = 0; i < 14; ++i)
     {
         if (_dayCounts[i] > _maxDayCount)
             _maxDayCount = _dayCounts[i];
     }
 
-    _recentItems = _rankingItems;
+
 
     std::sort(_rankingItems.begin(), _rankingItems.end(), [] (const StatItem& a, const StatItem& b)
     {
@@ -229,7 +238,7 @@ void ActivityLogProcess::RenderTopScreen()
 
     // 14-Day Daily Play Bar Chart (y = 63..128)
     BitmapCanvas::DrawRoundedCard(buf, 8, 63, 240, 65, 10, _pal.cardBg, _pal.darkMode ? 210 : 235, _pal.glass, 32);
-    BitmapCanvas::DrawTextAA(buf, kFontCaption, 16, 67, "Last 14 Days", _pal.muted);
+    BitmapCanvas::DrawTextAA(buf, kFontCaption, 16, 67, "14 days on card", _pal.muted);
 
     char peakStr[24];
     mini_snprintf(peakStr, sizeof(peakStr), "Latest: %u  \x01  Peak: %u", _dayCounts[13], _maxDayCount);
@@ -255,22 +264,23 @@ void ActivityLogProcess::RenderTopScreen()
     const auto& items = ActiveItems();
     if (items.empty())
     {
-        BitmapCanvas::DrawTextAA(buf, kFontBody, 18, 138, "No launch history yet", _pal.text);
-        BitmapCanvas::DrawTextAA(buf, kFontCaption, 18, 154, "Play games to see activity stats.", _pal.muted);
+        BitmapCanvas::DrawTextAA(buf, kFontBody, 18, 138, _activityError ? "Activity unavailable" : "No launch history yet", _pal.text);
+        BitmapCanvas::DrawTextAA(buf, kFontCaption, 18, 154, _activityError ? "Check this profile in Aura Lens." : "Play on this card to see activity.", _pal.muted);
     }
     else
     {
         const auto& sel = items[_selectedIdx];
         BitmapCanvas::DrawTextAA(buf, kFontBody, 18, 138, sel.title, _pal.text, 220);
 
-        char firstStr[12];
         char lastStr[12];
-        formatPackedDate(sel.firstPlayedDate, firstStr, sizeof(firstStr));
         formatPackedDate(sel.lastPlayedDate, lastStr, sizeof(lastStr));
-
-        char metaLine[52];
-        mini_snprintf(metaLine, sizeof(metaLine), "%u plays  \x01  First %s  \x01  Last %s",
-            sel.playCount, firstStr, lastStr);
+        char metaLine[64];
+        if (sel.lastPlayedDate)
+            mini_snprintf(metaLine, sizeof(metaLine), "%u plays  %u min  Last %s",
+                static_cast<unsigned>(sel.playCount), static_cast<unsigned>(sel.playMinutes), lastStr);
+        else
+            mini_snprintf(metaLine, sizeof(metaLine), "%u plays  %u min",
+                static_cast<unsigned>(sel.playCount), static_cast<unsigned>(sel.playMinutes));
         BitmapCanvas::DrawTextAA(buf, kFontCaption, 18, 155, metaLine, _pal.muted, 220);
     }
 
@@ -305,12 +315,12 @@ void ActivityLogProcess::RenderBottomScreen()
     const auto& items = ActiveItems();
     if (items.empty())
     {
-        BitmapCanvas::DrawTextCenteredAA(buf, kFontBody, 128, 92, "No games played yet", _pal.muted);
+        BitmapCanvas::DrawTextCenteredAA(buf, kFontBody, 128, 92, _activityError ? "Check profile activity" : "No games played yet", _pal.muted);
         DC_FlushRange(buf, 256 * 192 * 2);
         return;
     }
 
-    u16 topPlays = 1;
+    u32 topPlays = 1;
     for (const auto& item : items)
     {
         if (item.playCount > topPlays)
@@ -347,11 +357,11 @@ void ActivityLogProcess::RenderBottomScreen()
         constexpr int BAR_X = 172;
         constexpr int BAR_W = 42;
         BitmapCanvas::FillRoundedRect(buf, BAR_X, ry + 8, BAR_W, 5, 2, _pal.track, 200);
-        int fillW = std::max(4, static_cast<int>((it.playCount * BAR_W) / topPlays));
+        int fillW = std::max(4, static_cast<int>((static_cast<u64>(it.playCount) * BAR_W) / topPlays));
         BitmapCanvas::FillRoundedRect(buf, BAR_X, ry + 8, fillW, 5, 2, _pal.accent, 255);
 
-        char countBuf[8];
-        mini_snprintf(countBuf, sizeof(countBuf), "%ux", it.playCount);
+        char countBuf[12];
+        mini_snprintf(countBuf, sizeof(countBuf), "%ux", static_cast<unsigned>(it.playCount));
         BitmapCanvas::DrawTextRightAA(buf, kFontCaption, 244, BitmapCanvas::DrawTextVertCenteredY(kFontCaption, ry, 21),
             countBuf, selected ? _pal.accent : _pal.text);
     }

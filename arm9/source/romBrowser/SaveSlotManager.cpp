@@ -28,7 +28,7 @@ namespace
         if (!saveFsPath || saveFsPath[0] == '\0')
             return AURA_BIND_ERROR;
 
-        char canon[AURA_MAX_SAVE_PATH]{};
+        char canon[512]{};
         if (!aura_canonicalize_rom_path(rawRomPath, canon, sizeof(canon)))
             return AURA_BIND_ERROR;
 
@@ -47,18 +47,19 @@ namespace
             if (f.Open(metaPath, FA_READ | FA_OPEN_EXISTING) != FR_OK)
                 return AURA_BIND_ERROR;
             const u32 sz = static_cast<u32>(f.GetSize());
-            if (sz == 0 || sz >= AURA_MAX_SAVE_PATH + 8u)
+            if (sz == 0 || sz >= 514u)
             {
                 f.Close();
                 return AURA_BIND_ERROR;
             }
-            char stored[AURA_MAX_SAVE_PATH + 8]{};
+            char stored[514]{};
             u32 bytesRead = 0;
             const bool readOk = (f.Read(stored, sz, bytesRead) == FR_OK && bytesRead == sz);
             if (f.Close() != FR_OK || !readOk)
                 return AURA_BIND_ERROR;
             stored[bytesRead] = '\0';
             size_t len = strlen(stored);
+            if (len != bytesRead) return AURA_BIND_ERROR;
             while (len > 0 && (stored[len - 1] == '\n' || stored[len - 1] == '\r'))
                 stored[--len] = '\0';
             if (stored[0] == '\0')
@@ -72,7 +73,7 @@ namespace
         if (!writeIfMissing)
             return AURA_BIND_OK_NEW;
 
-        char line[AURA_MAX_SAVE_PATH + 4]{};
+        char line[514]{};
         const int ln = mini_snprintf(line, sizeof(line), "%s\n", canon);
         if (ln <= 0 || static_cast<size_t>(ln) >= sizeof(line))
             return AURA_BIND_ERROR;

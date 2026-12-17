@@ -1,5 +1,7 @@
 #include "common.h"
 #include "LoaderCaps.h"
+#include "ProfileActivity.h"
+#include "json/ArduinoJson.h"
 #include "aura/aura_hotkeys.h"
 #include "aura/aura_resolve_save.h"
 #pragma push_macro("snprintf")
@@ -610,7 +612,8 @@ namespace
             if (!readFatFileBounded(jsonPath.c_str(), kMaxPlaytimeFileBytes, raw))
                 return false;
 
-            if (!aura::ParseProfilePlaytimeJson(raw, outDoc))
+            if (!aura::ParseProfilePlaytimeJson(raw, outDoc) ||
+                (raw.find("\"uid8\"") != std::string::npos && outDoc.uid8 != cleanUid))
                 return false;
 
             outDoc.uid8 = cleanUid;
@@ -1317,4 +1320,146 @@ bool PreparePicoLoaderNdsLaunch(
     if (outError && outErrorSize > 0)
         outError[0] = '\0';
     return true;
+}
+
+namespace {
+constexpr size_t kActivityBytes = 32768;
+
+bool readActivity(const char* file, const char* uid, ProfileActivity* out)
+{
+    std::string raw;
+    if (!readFatFileBounded(file, kActivityBytes, raw)) return false;
+    DynamicJsonDocument json(kActivityBytes);
+    if (deserializeJson(json, raw.data(), raw.size()) != DeserializationError::Ok ||
+        (json["schema"] | 0) != 1 || strcmp(json["uid8"] | "", uid)) return false;
+    auto games = json["games"].as<JsonArrayConst>();
+    auto days = json["days"].as<JsonArrayConst>();
+    if (games.isNull() || days.isNull() || games.size() > AppSettings::MAX_GAME_META ||
+        days.size() > AppSettings::MAX_DAILY_LOG) return false;
+    for (auto g : games) {
+        const char* id = g["id"] | "";
+        const char* title = g["title"] | "";
+        if (!*id || strlen(id) > 255 || strlen(title) > 47 ||
+            !g["count"].is<u32>() || !g["first"].is<u16>() || !g["last"].is<u16>()) return false;
+        if (out) out->games.push_back({id,title,g["count"].as<u32>(),0,g["first"].as<u16>(),g["last"].as<u16>(),g["pathHash"] | static_cast<u32>(0)});
+    }
+    for (auto d : days) {
+        if (!d["day"].is<u16>() || !d["count"].is<u16>()) return false;
+        if (out) out->days.push_back({d["day"].as<u16>(),d["count"].as<u16>()});
+    }
+    return true;
+}
+
+bool validateActivity(const char* file, void* uid)
+{
+    return readActivity(file, static_cast<const char*>(uid), nullptr);
+}
+
+bool localActivity(const char* uid, std::string& path, ProfileActivity& out)
+{
+    if (!uid || !*uid || aura::SanitizeProfileUid8(uid) != uid) return false;
+    path = aura::ProfilePaths::ProfileDir(uid) + "/activity.json";
+    if (!hasAnyFileOrSidecar(path.c_str())) return true;
+    return AtomicFatFile::RecoverValidated(path.c_str(), validateActivity, const_cast<char*>(uid)) &&
+        readActivity(path.c_str(), uid, &out);
+}
+} // namespace
+
+bool LoadProfileActivity(const char* uid, ProfileActivity& out)
+{
+    out = {};
+    ProfileActivity activity;
+    std::string path;
+    if (!localActivity(uid, path, activity)) return false;
+    aura::ProfilePlaytimeDoc doc;
+    bool existed = false, migrated = false;
+    if (!loadOrMigratePlaytimeDoc(uid, doc, existed, migrated)) return false;
+    // The local handoff and quick-return counters overlap. Never add them.
+    const auto localCount = activity.games.size();
+    for (auto& e : doc.entries) {
+        if (!e.playCount && !e.playMinutes) continue;
+        const auto end = activity.games.begin() + localCount;
+        const auto found = std::find_if(activity.games.begin(), end, [&](const auto& g){ return g.id == e.id; });
+        if (found != end) {
+            found->playCount = std::max(found->playCount, static_cast<u32>(e.playCount));
+            found->playMinutes = e.playMinutes;
+        } else {
+            activity.games.push_back({std::move(e.id), {}, e.playCount, e.playMinutes, 0, 0});
+        }
+    }
+    out = std::move(activity);
+    return true;
+}
+
+bool RecordProfileLaunch(const char* uid, const char* gameCode, const char* path, u16 today)
+{
+    ProfileActivity activity;
+    std::string file;
+    if (!path || !*path || strlen(path) > 255 || !localActivity(uid, file, activity)) return false;
+    const char* id = gameCode && *gameCode ? gameCode : path;
+    auto& games = activity.games;
+    const auto it = std::find_if(games.begin(), games.end(), [&](const auto& g){return g.id == id;});
+    ProfileActivityRow row;
+    if (it != games.end()) {
+        row = std::move(*it);
+        games.erase(it);
+    } else {
+        row.id = id;
+        if (games.size() >= AppSettings::MAX_GAME_META) games.erase(games.begin());
+    }
+    const char* slash = strrchr(path, '/');
+    char title[48]{};
+    StringUtil::CleanRomDisplayName(title, slash ? slash + 1 : path, sizeof(title));
+    row.title = title;
+    row.pathHash = aura_fnv32_path(path);
+    if (row.playCount < UINT32_MAX) ++row.playCount;
+    if (today) {
+        if (!row.firstPlayedDate) row.firstPlayedDate = today;
+        row.lastPlayedDate = today;
+        AppSettings dates;
+        dates.dailyLog.swap(activity.days);
+        dates.RecordDailyLaunch(today);
+        dates.dailyLog.swap(activity.days);
+    }
+    games.push_back(std::move(row));
+    DynamicJsonDocument json(kActivityBytes);
+    json["schema"] = 1;
+    json["uid8"] = uid;
+    auto rows = json.createNestedArray("games");
+    for (const auto& game : games) {
+        auto g = rows.createNestedObject();
+        g["id"] = game.id.c_str();
+        g["title"] = game.title.c_str();
+        g["count"] = game.playCount;
+        g["first"] = game.firstPlayedDate;
+        g["last"] = game.lastPlayedDate;
+        g["pathHash"] = game.pathHash;
+    }
+    auto days = json.createNestedArray("days");
+    for (const auto& day : activity.days) {
+        auto d = days.createNestedObject();
+        d["day"] = day.packedDate;
+        d["count"] = day.launches;
+    }
+    const auto n = measureJson(json);
+    if (!n || n > kActivityBytes || json.overflowed()) return false;
+    std::string raw(n,' ');
+    if (serializeJson(json, raw.data(), n) != n) return false;
+    AtomicFatFile::EnsureParentDirectories(file.c_str());
+    return AtomicFatFile::WriteValidated(file.c_str(), raw.data(), n, validateActivity, const_cast<char*>(uid));
+}
+
+void ApplyProfilePlayCounts(const ProfileActivity& activity, AppSettings& settings)
+{
+    for (auto& meta : settings.gameMeta) {
+        meta.hasProfileCount = true;
+        meta.profileCount = 0;
+        const u32 key = aura_fnv32_path(meta.path.GetString());
+        for (const auto& game : activity.games) {
+            if (game.pathHash && game.pathHash == key) {
+                meta.profileCount = static_cast<u16>(std::min<u32>(game.playCount, 65535));
+                break;
+            }
+        }
+    }
 }

@@ -16,6 +16,10 @@ struct GameEntryMeta
     bool cheatsEnabled = true;
     bool unwrapped = false;
     bool giftWrapped = false;
+    // In-memory only. Legacy settings keep their original, unattributed count.
+    bool hasProfileCount = false;
+    u16 profileCount = 0;
+    u16 VisiblePlayCount() const { return hasProfileCount ? profileCount : playCount; }
 };
 
 struct DailyPlayEntry

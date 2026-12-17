@@ -152,6 +152,16 @@ TEST_CASE(R2Fixes, R2_03_TransientFirstStatFailsClosedAndMonotonicPrevGeneration
     EXPECT_TRUE(readRawBytes(ownerSav) == srcV1);
     EXPECT_TRUE(readRawBytes(aliceSav) == dstOrig);
 
+    // A destination bound to another game must survive a transfer attempt.
+    const std::string sidecar = std::string(aliceSav) + ".meta";
+    const char* otherRom = "/roms/nds/Other.nds";
+    EXPECT_TRUE(writeRawBytes(sidecar.c_str(), otherRom, static_cast<u32>(strlen(otherRom))));
+    EXPECT_EQ(static_cast<int>(ProfileService::CopyOrMoveDsSaveDetailed(
+        romPath, gameCode, "owner001", "alice002", true)), static_cast<int>(MoveSaveOutcome::Failed));
+    EXPECT_TRUE(readRawBytes(ownerSav) == srcV1);
+    EXPECT_TRUE(readRawBytes(aliceSav) == dstOrig);
+    EXPECT_TRUE(f_unlink(sidecar.c_str()) == FR_OK);
+
     // 2. Retry succeeds and archives dstOrig into .prev_1.sav
     EXPECT_EQ(
         static_cast<int>(ProfileService::CopyOrMoveDsSaveDetailed(romPath, gameCode, "owner001", "alice002", true)),

@@ -93,7 +93,7 @@ namespace
         controller->GetFullPathForFile(item, fullPath, sizeof(fullPath));
         const auto* meta = controller->GetAppSettings().FindGameMeta(fullPath);
         bool isFav = controller->IsFavorite(item);
-        u16 plays = meta ? meta->playCount : 0;
+        u16 plays = meta ? meta->VisiblePlayCount() : 0;
         u8 slot = meta ? meta->saveSlot : 0;
         bool cheats = meta ? meta->cheatsEnabled : false;
         u32 playMins = (gameCode && gameCode[0] != 0) ? controller->GetGamePlaytimeMinutes(gameCode) : 0;

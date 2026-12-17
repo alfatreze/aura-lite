@@ -92,7 +92,7 @@ namespace
         for (const auto& meta : *params.gameMeta)
         {
             if (strcasecmp(meta.path.GetString(), fullPath) == 0)
-                return meta.playCount;
+                return meta.VisiblePlayCount();
         }
         return 0;
     }

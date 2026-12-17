@@ -170,10 +170,10 @@ private:
     void HandleGotoSettingsScreenTrigger();
     void RecordRecentFile(const char* fullPath);
     void RemovePathFromList(std::vector<String<char, 256>>& list, const char* fullPath);
-    void UpdateLastUsedFilepath();
+    void UpdateLastUsedFilepath(const char* gameCode);
     void SaveActiveProfileFavoritesAsync();
     void ApplyProfileToSettings(const aura::UserProfile& profile, bool loadFavorites);
     bool TryResolveManualPath(const FileInfo& fileInfo, char* outManualPath, u32 maxLen) const;
-    void SetPicoLoaderParams() const;
+    void SetPicoLoaderParams();
     void LoadCheats() const;
 };

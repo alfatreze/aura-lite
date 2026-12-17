@@ -1,5 +1,6 @@
 #include "common.h"
 #include "ProfileService.h"
+#include "romBrowser/SaveSlotManager.h"
 
 #include "aura/aura_resolve_save.h"
 #pragma push_macro("snprintf")
@@ -613,8 +614,28 @@ MoveSaveOutcome ProfileService::CopyOrMoveDsSaveDetailed(
     if (!romPath || romPath[0] == '\0' || !fromUid || fromUid[0] == '\0' || !toUid || toUid[0] == '\0')
         return sLastMoveResult;
 
-    const bool fromIsOwner = IsOwnerUid(fromUid);
-    const bool toIsOwner = IsOwnerUid(toUid);
+    bool fromIsOwner = IsOwnerUid(fromUid);
+    bool toIsOwner = IsOwnerUid(toUid);
+    const char* manifestPath = aura::ProfilePaths::ManifestPath();
+    using Probe = AtomicFatFile::FatProbeStatus;
+    const auto manifestProbe = AtomicFatFile::ProbeFile(manifestPath);
+    if (manifestProbe == Probe::Error || saveSlot > 3) return sLastMoveResult;
+    for (const char* suffix : {".bak", ".part"})
+        if (AtomicFatFile::ProbeFile((std::string(manifestPath) + suffix).c_str()) != Probe::Absent)
+            return sLastMoveResult;
+    if (manifestProbe == Probe::Regular)
+    {
+        std::string json;
+        aura::ProfilesManifest manifest;
+        if (!readFatFileString(manifestPath, json) || !aura::ParseProfilesManifestJson(json, manifest))
+            return sLastMoveResult;
+        fromIsOwner = toIsOwner = false;
+        for (const auto& profile : manifest.profiles)
+        {
+            if (profile.uid8 == fromUid) fromIsOwner = profile.isOwner;
+            if (profile.uid8 == toUid) toIsOwner = profile.isOwner;
+        }
+    }
 
     char srcPath[AURA_MAX_SAVE_PATH]{};
     char dstPath[AURA_MAX_SAVE_PATH]{};
@@ -631,6 +652,22 @@ MoveSaveOutcome ProfileService::CopyOrMoveDsSaveDetailed(
 
     if (AtomicFatFile::ProbeFile(srcPath) != AtomicFatFile::FatProbeStatus::Regular)
         return sLastMoveResult;
+    // Do not guess between legacy aliases, or overwrite a save bound to a different ROM.
+    const auto conflict = [&](bool owner, const char* uid, const char* path) {
+        if (owner) return false;
+        LegacySaveConflict legacy{};
+        if (SaveSlotManager::DiscoverLegacyCrc8Save(false, uid, gameCode, romPath, saveSlot, legacy)) return true;
+        const auto binding = SaveSlotManager::CheckOrBindSaveRom(path, romPath, false);
+        return binding == AURA_BIND_COLLISION || binding == AURA_BIND_ERROR;
+    };
+    if (conflict(fromIsOwner, fromUid, srcPath) || conflict(toIsOwner, toUid, dstPath))
+        return sLastMoveResult;
+    if (!toIsOwner)
+    {
+        const auto binding = SaveSlotManager::CheckOrBindSaveRom(dstPath, romPath, true);
+        if (binding == AURA_BIND_COLLISION || binding == AURA_BIND_ERROR)
+            return sLastMoveResult;
+    }
 
     u32 srcSize = 0;
     u64 srcHash = 0;

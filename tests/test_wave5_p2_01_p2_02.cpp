@@ -336,3 +336,69 @@ TEST_CASE(Wave5, P2_02_LegacyPlaytimeTxtMigrationForOwnerAndSecondaryProfiles)
     cleanupProfilePlaytimeFiles("alice002");
     cleanupProfilePlaytimeFiles("owner001");
 }
+
+#include "services/loader/ProfileActivity.h"
+
+TEST_CASE(Audit, ActivityIsIsolatedAndMergesOnlyTheSelectedPlayersPlaytime)
+{
+    FaultGuard guard;
+    const char* owner = "owner001";
+    const char* guest = "guest002";
+    const char* ownerLog = "/_aura/p/owner001/activity.json";
+    const char* guestLog = "/_aura/p/guest002/activity.json";
+    cleanupWithSidecars(ownerLog);
+    cleanupWithSidecars(guestLog);
+    cleanupProfilePlaytimeFiles(owner);
+    cleanupProfilePlaytimeFiles(guest);
+
+    const auto day = AppSettings::PackDate(2026,12,17);
+    EXPECT_TRUE(RecordProfileLaunch(owner, "ABCD", "/roms/Owner.nds", day));
+    EXPECT_TRUE(RecordRasalopaPlaytimeSessionForProfile(owner, "ABCD", 30, "ownerreturn"));
+    ProfileActivity activity;
+    EXPECT_TRUE(LoadProfileActivity(guest, activity));
+    EXPECT_TRUE(activity.games.empty());
+    EXPECT_TRUE(activity.days.empty());
+    EXPECT_TRUE(RecordProfileLaunch(guest, "EFGH", "/roms/Guest.nds", day));
+    EXPECT_TRUE(RecordProfileLaunch(guest, "EFGH", "/roms/Guest.nds", day));
+    EXPECT_TRUE(RecordRasalopaPlaytimeSessionForProfile(guest, "EFGH", 12, "first"));
+    EXPECT_TRUE(RecordRasalopaPlaytimeSessionForProfile(guest, "JKLM", 7, "other"));
+    EXPECT_TRUE(LoadProfileActivity(guest, activity));
+    EXPECT_EQ(activity.games.size(),2u);
+    EXPECT_EQ(activity.days.size(),1u);
+    if (activity.games.size() == 2 && !activity.days.empty()) {
+        EXPECT_STREQ(activity.games[0].id.c_str(), "EFGH");
+        EXPECT_EQ(activity.games[0].playCount,2u);
+        EXPECT_EQ(activity.games[0].playMinutes,12u);
+        EXPECT_EQ(activity.games[1].playMinutes,7u);
+        EXPECT_EQ(activity.games[1].lastPlayedDate,0);
+        EXPECT_EQ(activity.days[0].launches,2u);
+    }
+    AppSettings settings;
+    settings.GetOrCreateGameMeta("/roms/Owner.nds").playCount = 99;
+    settings.GetOrCreateGameMeta("/roms/Guest.nds").playCount = 88;
+    ApplyProfilePlayCounts(activity,settings);
+    EXPECT_EQ(settings.FindGameMeta("/roms/Owner.nds")->VisiblePlayCount(),0u);
+    EXPECT_EQ(settings.FindGameMeta("/roms/Guest.nds")->VisiblePlayCount(),2u);
+    EXPECT_TRUE(LoadProfileActivity(owner,activity));
+    ApplyProfilePlayCounts(activity,settings);
+    EXPECT_EQ(settings.FindGameMeta("/roms/Owner.nds")->VisiblePlayCount(),1u);
+    EXPECT_EQ(settings.FindGameMeta("/roms/Guest.nds")->VisiblePlayCount(),0u);
+    EXPECT_EQ(settings.FindGameMeta("/roms/Owner.nds")->playCount,99u);
+    EXPECT_EQ(activity.games.size(),1u);
+    if (!activity.games.empty()) {
+        EXPECT_EQ(activity.games[0].playCount,1u);
+        EXPECT_EQ(activity.games[0].playMinutes,30u);
+    }
+    // A folder copied under the wrong UID must never expose or overwrite another player's log.
+    const std::string wrong = readRawBytes(ownerLog);
+    EXPECT_TRUE(writeRawBytes(guestLog,wrong.data(),static_cast<u32>(wrong.size())));
+    EXPECT_FALSE(LoadProfileActivity(guest, activity));
+    EXPECT_TRUE(activity.games.empty() && activity.days.empty());
+    EXPECT_FALSE(RecordProfileLaunch(guest, "WXYZ", "/roms/new.nds", day));
+    EXPECT_TRUE(wrong == readRawBytes(guestLog));
+    EXPECT_FALSE(LoadProfileActivity("", activity));
+    cleanupWithSidecars(ownerLog);
+    cleanupWithSidecars(guestLog);
+    cleanupProfilePlaytimeFiles(owner);
+    cleanupProfilePlaytimeFiles(guest);
+}

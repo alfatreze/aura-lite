@@ -32,6 +32,7 @@
 #include "aura/aura_resolve_save.h"
 #include "aura/aura_launch_state.h"
 #include "services/loader/LoaderCaps.h"
+#include "services/loader/ProfileActivity.h"
 #include "RomBrowserController.h"
 
 static void readNdsGameCode4(const char* romPath, char outCode[5])
@@ -207,9 +208,13 @@ void RomBrowserController::SaveActiveProfileFavoritesAsync()
 
 void RomBrowserController::ApplyProfileToSettings(const aura::UserProfile& profile, bool loadFavorites)
 {
+    ProfileActivity activity;
+    // A failed read intentionally gives this player an empty view.
+    LoadProfileActivity(profile.uid8.c_str(), activity);
     {
         AppSettingsGuard lock(_appSettingsService);
         auto& settings = _appSettingsService->GetAppSettings();
+        ApplyProfilePlayCounts(activity, settings);
         settings.ApplyProfileVisualOverrides(profile.themeId.c_str(), profile.backdropFxId.c_str());
         if (loadFavorites)
         {
@@ -230,6 +235,7 @@ void RomBrowserController::ApplyProfileToSettings(const aura::UserProfile& profi
             }
             else if (favStatus == ProfileFavoritesLoadStatus::CorruptOrIoError)
             {
+                settings.favorites.clear();
                 _activeFavoritesBlocked = true;
             }
         }
@@ -796,7 +802,7 @@ void RomBrowserController::OpenGameNotes(const FileInfo* contextFile)
 
 void RomBrowserController::OpenActivityLog()
 {
-    ViewerRequest::SetTarget("", _lastFilesystemDir);
+    ViewerRequest::SetTarget(_profileService.GetActiveProfile().uid8.c_str(), _lastFilesystemDir);
     gUiSoundService.Play(UiSound::Confirm);
     gProcessManager.Goto<ActivityLogProcess>();
 }
@@ -1371,7 +1377,7 @@ void RomBrowserController::HandleLaunchTrigger()
                 _cheatRepository = std::make_unique<EmptyCheatRepository>();
             }
         }
-        UpdateLastUsedFilepath();
+        GetFullPathForFile(_triggerFileInfo, _navigatePath, sizeof(_navigatePath));
         LoadCheats();
         SetPicoLoaderParams();
         return TaskResult<void>::Completed();
@@ -1403,9 +1409,8 @@ void RomBrowserController::RecordRecentFile(const char* fullPath)
     }
 }
 
-void RomBrowserController::UpdateLastUsedFilepath()
+void RomBrowserController::UpdateLastUsedFilepath(const char* gameCode)
 {
-    GetFullPathForFile(_triggerFileInfo, _navigatePath, sizeof(_navigatePath));
     rtc_datetime_t dt { };
     rtc_readDateTime(&dt);
     u16 today = AppSettings::PackDate(static_cast<u16>(2000 + dt.date.year), dt.date.month, dt.date.monthDay);
@@ -1415,22 +1420,15 @@ void RomBrowserController::UpdateLastUsedFilepath()
         settings.lastUsedFilePath = _navigatePath;
         RecordRecentFile(_navigatePath);
         auto& meta = settings.GetOrCreateGameMeta(_navigatePath);
-        if (meta.playCount < 65000)
-            meta.playCount++;
-        if (today != 0)
-        {
-            if (meta.firstPlayedDate == 0)
-                meta.firstPlayedDate = today;
-            meta.lastPlayedDate = today;
-            settings.RecordDailyLaunch(today);
-        }
         meta.unwrapped = true;
         meta.giftWrapped = false;
     }
+    if (!RecordProfileLaunch(_profileService.GetActiveProfile().uid8.c_str(), gameCode, _navigatePath, today))
+        LOG_WARNING("Could not save player activity\n");
     _appSettingsService->Save();
 }
 
-void RomBrowserController::SetPicoLoaderParams() const
+void RomBrowserController::SetPicoLoaderParams()
 {
     auto loadParams = pload_getLoadParams();
     loadParams->savePath[0] = 0;
@@ -1467,8 +1465,8 @@ void RomBrowserController::SetPicoLoaderParams() const
         if (!aura_validate_hotkey_set(quickReturnMask, 0, 0, hotkeyErr, sizeof(hotkeyErr)))
         {
             gUiSoundService.Play(UiSound::Cancel);
-            const_cast<RomBrowserController*>(this)->ShowToast(hotkeyErr[0] ? hotkeyErr : "Invalid hotkey");
-            const_cast<RomBrowserController*>(this)->_launchFailedPending = true;
+            ShowToast(hotkeyErr[0] ? hotkeyErr : "Invalid hotkey");
+            _launchFailedPending = true;
             return;
         }
         pload_setGameLanguage(activeProfile.languageOverride);
@@ -1487,8 +1485,8 @@ void RomBrowserController::SetPicoLoaderParams() const
         {
             pload_releaseStagedBinaries();
             gUiSoundService.Play(UiSound::Cancel);
-            const_cast<RomBrowserController*>(this)->ShowToast(loaderErr[0] ? loaderErr : "Missing /_pico loader files");
-            const_cast<RomBrowserController*>(this)->_launchFailedPending = true;
+            ShowToast(loaderErr[0] ? loaderErr : "Missing /_pico loader files");
+            _launchFailedPending = true;
             return;
         }
         if (isNdsRom)
@@ -1504,8 +1502,8 @@ void RomBrowserController::SetPicoLoaderParams() const
                     : (legacyConflict.fnvCollision
                         ? "Save ID collision - blocked"
                         : "Legacy save found - migrate first");
-                const_cast<RomBrowserController*>(this)->ShowToast(reason);
-                const_cast<RomBrowserController*>(this)->_launchFailedPending = true;
+                ShowToast(reason);
+                _launchFailedPending = true;
                 return;
             }
             if (!isOwner)
@@ -1517,8 +1515,8 @@ void RomBrowserController::SetPicoLoaderParams() const
                 {
                     pload_releaseStagedBinaries();
                     gUiSoundService.Play(UiSound::Cancel);
-                    const_cast<RomBrowserController*>(this)->ShowToast("Save path too long");
-                    const_cast<RomBrowserController*>(this)->_launchFailedPending = true;
+                    ShowToast("Save path too long");
+                    _launchFailedPending = true;
                     return;
                 }
                 const AuraSaveBindResult bindRes = SaveSlotManager::CheckOrBindSaveRom(checkSavePath, _navigatePath, true);
@@ -1526,9 +1524,9 @@ void RomBrowserController::SetPicoLoaderParams() const
                 {
                     pload_releaseStagedBinaries();
                     gUiSoundService.Play(UiSound::Cancel);
-                    const_cast<RomBrowserController*>(this)->ShowToast(
+                    ShowToast(
                         bindRes == AURA_BIND_COLLISION ? "Save ID collision - blocked" : "Save metadata error");
-                    const_cast<RomBrowserController*>(this)->_launchFailedPending = true;
+                    _launchFailedPending = true;
                     return;
                 }
             }
@@ -1550,17 +1548,19 @@ void RomBrowserController::SetPicoLoaderParams() const
             {
                 pload_releaseStagedBinaries();
                 gUiSoundService.Play(UiSound::Cancel);
-                const_cast<RomBrowserController*>(this)->ShowToast(launchErr[0] ? launchErr : "Launch prep failed");
-                const_cast<RomBrowserController*>(this)->_launchFailedPending = true;
+                ShowToast(launchErr[0] ? launchErr : "Launch prep failed");
+                _launchFailedPending = true;
                 return;
             }
         }
+        // Count only a validated handoff. A failed preflight must not alter history.
+        UpdateLastUsedFilepath(gameCode4);
         gProcessManager.Goto<PicoLoaderProcess>();
     }
     else
     {
         LOG_FATAL("Failed to set launch parameters.\n");
-        const_cast<RomBrowserController*>(this)->_launchFailedPending = true;
+        _launchFailedPending = true;
     }
 }
 

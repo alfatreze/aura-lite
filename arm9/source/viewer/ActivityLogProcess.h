@@ -26,7 +26,8 @@ private:
     struct StatItem
     {
         char title[48];
-        u16 playCount;
+        u32 playCount;
+        u32 playMinutes;
         u16 firstPlayedDate;
         u16 lastPlayedDate;
     };
@@ -68,7 +69,8 @@ private:
     u16 _dayPacked[14] { };
     u32 _totalPlays = 0;
     u32 _favoritesCount = 0;
-    u16 _maxDayCount = 1;
+    u16 _maxDayCount = 0;
+    bool _activityError = false;
 
     int _tab = 0; // 0 = Ranking, 1 = Recent
     int _selectedIdx = 0;
