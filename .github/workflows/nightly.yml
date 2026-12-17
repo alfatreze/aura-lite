@@ -12,7 +12,7 @@ on:
 
 env:
   AURA_CORE_REPO: ${{ vars.AURA_CORE_REPO || format('{0}/aura-core', github.repository_owner) }}
-  AURA_CORE_REF: ${{ vars.AURA_CORE_REF || 'main' }}
+  AURA_CORE_REF: ${{ (github.ref == 'refs/heads/dev/integrated' && 'f950fdfe45650d2ba075db3fa6912bf5f1dcf765') || vars.AURA_CORE_REF || 'main' }}
 
 jobs:
   host_tests:
