@@ -1,5 +1,6 @@
 #include "common.h"
 #include <memory>
+#include "core/CacheAlignedBytes.h"
 #include "json/ArduinoJson.h"
 #include "AppSettings.h"
 #include "core/mini-printf.h"
@@ -273,7 +274,7 @@ static void parseDailyLog(const JsonArrayConst& array, std::vector<DailyPlayEntr
     }
 }
 
-static std::unique_ptr<u8[]> writeJson(const AppSettings* appSettings, u32& length)
+static CacheAlignedBytes writeJson(const AppSettings* appSettings, u32& length)
 {
     DynamicJsonDocument json(JSON_RESERVED_SIZE);
     json[KEY_LANGUAGE] = appSettings->language.GetString();
@@ -312,7 +313,9 @@ static std::unique_ptr<u8[]> writeJson(const AppSettings* appSettings, u32& leng
     }
 
     u32 outputSize = measureJsonPretty(json);
-    std::unique_ptr<u8[]> fileData(new(cache_align) u8[outputSize]);
+    auto fileData = allocateCacheAlignedBytes(outputSize);
+    if (!fileData)
+        return nullptr;
 
     serializeJsonPretty(json, fileData.get(), outputSize);
 
@@ -333,7 +336,9 @@ static bool validateSettingsJsonFile(const char* path, void*)
     if (fileSize == 0 || fileSize > 256u * 1024u)
         return false;
 
-    std::unique_ptr<u8[]> fileData(new(cache_align) u8[fileSize]);
+    auto fileData = allocateCacheAlignedBytes(fileSize);
+    if (!fileData)
+        return false;
     u32 bytesRead = 0;
     if (file->Read(fileData.get(), fileSize, bytesRead) != FR_OK || bytesRead != fileSize)
         return false;
@@ -351,7 +356,7 @@ static bool validateSettingsJsonFile(const char* path, void*)
 void JsonAppSettingsSerializer::Serialize(const AppSettings* appSettings, const char* filePath) const
 {
     u32 length = 0;
-    std::unique_ptr<u8[]> fileData = writeJson(appSettings, length);
+    CacheAlignedBytes fileData = writeJson(appSettings, length);
     if (!fileData || length == 0)
         return;
 
@@ -428,7 +433,9 @@ bool JsonAppSettingsSerializer::Deserialize(AppSettings* appSettings, const char
     if (fileSize == 0)
         return false;
 
-    std::unique_ptr<u8[]> fileData(new(cache_align) u8[fileSize]);
+    auto fileData = allocateCacheAlignedBytes(fileSize);
+    if (!fileData)
+        return false;
     u8* fileDataPtr = fileData.get();
 
     u32 bytesRead = 0;

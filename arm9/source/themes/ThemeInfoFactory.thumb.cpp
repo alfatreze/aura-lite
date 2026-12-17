@@ -1,5 +1,5 @@
 #include "common.h"
-#include "common.h"
+#include "core/CacheAlignedBytes.h"
 #include <memory>
 #include "fat/File.h"
 #include "json/ArduinoJson.h"
@@ -87,11 +87,13 @@ std::unique_ptr<ThemeInfo> ThemeInfoFactory::CreateFromThemeFolder(const TCHAR* 
         return nullptr;
     }
 
-    std::unique_ptr<u8[]> fileData(new(cache_align) u8[fileSize]);
+    auto fileData = allocateCacheAlignedBytes(fileSize);
+    if (!fileData)
+        return nullptr;
     u8* fileDataPtr = fileData.get();
 
     u32 bytesRead = 0;
-    if (file->Read(fileDataPtr, fileSize, bytesRead) != FR_OK)
+    if (file->Read(fileDataPtr, fileSize, bytesRead) != FR_OK || bytesRead != fileSize)
     {
         return nullptr;
     }
