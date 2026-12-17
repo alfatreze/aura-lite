@@ -37,6 +37,7 @@ SRCS := \
 	$(TOP)/arm9/source/services/settings/JsonAppSettingsSerializer.thumb.cpp \
 	$(TOP)/arm9/source/services/settings/JsonAppSettingsService.cpp \
 	$(TOP)/arm9/source/services/settings/BackdropFxCatalog.cpp \
+	$(TOP)/arm9/source/services/settings/ProfilePortrait.cpp \
 	$(TOP)/arm9/source/services/settings/ProfileService.cpp \
 	$(TOP)/arm9/source/services/process/ProcessManager.cpp \
 	$(TOP)/arm9/source/PicoLoaderProcess.cpp \

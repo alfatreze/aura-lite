@@ -118,7 +118,7 @@ dldipatch: $(ROM)
 		$(BLOCKSDS)/sys/dldi_r4/r4tf.dldi $(ROM)
 
 test:
-	$(V)$(MAKE) -C tests test --no-print-directory
+	$(V)$(MAKE) -C tests test --no-print-directory AURA_CORE_DIR="$(if $(filter /%,$(AURA_CORE_DIR)),,../)$(AURA_CORE_DIR)"
 
 emu: $(ROM)
 	./tests/run_emulator.sh

@@ -12,6 +12,8 @@ class alignas(32) OamManager
         Clear();
     }
 
+    bool HasFreeOam() const { return _oamPtr > _oamTable.objs; }
+
     gfx_oam_entry_t* AllocOams(u32 count)
     {
         _oamPtr -= count;

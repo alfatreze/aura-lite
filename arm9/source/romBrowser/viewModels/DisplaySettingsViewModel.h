@@ -265,9 +265,9 @@ public:
         _romBrowserController->OpenActivityLog();
     }
 
-    const char* GetActiveProfileName() const
+    const aura::UserProfile& GetActiveProfile() const
     {
-        return _romBrowserController->GetActiveProfile().displayName.c_str();
+        return _romBrowserController->GetActiveProfile();
     }
 
     size_t GetProfileCount() const

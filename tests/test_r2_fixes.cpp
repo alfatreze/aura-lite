@@ -11,6 +11,8 @@
 #include "romBrowser/SaveSlotManager.h"
 #include "services/loader/LoaderCaps.h"
 #include "services/settings/ProfileService.h"
+#include "services/settings/ProfilePortrait.h"
+#include "aura/portrait.hpp"
 #include "services/process/ProcessManager.h"
 #include "PicoLoaderProcess.h"
 #include "picoLoaderBootstrap.h"
@@ -541,4 +543,97 @@ TEST_CASE(R2Fixes, P1_06_PicoLoaderProcessAndProcessManagerRecoverCleanly)
     EXPECT_EQ(gHostPloadMock.startCalls, 0);
     EXPECT_EQ(gHostPloadMock.releaseCalls, 1);
     EXPECT_EQ(App::sRunCount, 1);
+}
+
+TEST_CASE(ProfilePortrait, ReadOnlySpriteCacheIdentityAndCorruption)
+{
+    FaultGuard guard;
+    const char* path = "/_aura/p/face0001/portrait.bin";
+    f_unlink(path);
+    ProfilePortrait portrait;
+    EXPECT_FALSE(portrait.Refresh("face0001", 7));
+    EXPECT_FALSE(portrait.Ready());
+
+    std::vector<uint8_t> data(aura::kPortraitBytes);
+    memcpy(data.data(), "ALP1face0001", 12);
+    data[12] = 7;
+    data[13] = 255;
+    auto color = [](int x, int y) { return (x + 3*y) % 15; };
+    for (int i = 0; i < 1024; ++i)
+    {
+        data[16 + i*2] = color(i%32, i/32);
+        data[17 + i*2] = 0x80;
+    }
+    const auto crc = aura::PortraitCrc32(data.data(), data.size()-4);
+    for (int i = 0; i < 4; ++i)
+        data[data.size()-4+i] = crc >> (8*i);
+    EXPECT_TRUE(writeRawBytes(path, data.data(), data.size()));
+    // A cached miss is stable until the profile changes or the sheet is reopened.
+    EXPECT_FALSE(portrait.Refresh("face0001", 7));
+    EXPECT_FALSE(portrait.Ready());
+    EXPECT_FALSE(portrait.Refresh("face0001", 6));
+    EXPECT_TRUE(portrait.Refresh("face0001", 7));
+    EXPECT_TRUE(portrait.Ready());
+    for (int tile = 0; tile < 16; ++tile)
+        for (int row = 0; row < 8; ++row)
+            for (int x = 0; x < 8; ++x)
+            {
+                auto index = (portrait.tiles[tile*8 + row] >> (x*4)) & 15;
+                EXPECT_TRUE(index != 0);
+                EXPECT_EQ(portrait.palette[index], color((tile%4)*8 + x, (tile/4)*8 + row));
+            }
+    EXPECT_TRUE(readRawBytes(path) == std::string(reinterpret_cast<const char*>(data.data()), data.size()));
+    HostFs::MutableFaults().failReadContains = "portrait.bin";
+    EXPECT_FALSE(portrait.Refresh("face0001", 7));
+    EXPECT_TRUE(portrait.Ready());
+    EXPECT_FALSE(portrait.Refresh("face0001", 8));
+    EXPECT_FALSE(portrait.Ready());
+    EXPECT_FALSE(portrait.Refresh("face0001", 7));
+    EXPECT_FALSE(portrait.Ready());
+    HostFs::ResetFaults();
+
+    EXPECT_FALSE(portrait.Refresh("../wrong", 7));
+    EXPECT_FALSE(portrait.Refresh(std::string("face0001\0extra", 14), 7));
+    EXPECT_FALSE(portrait.Refresh("face0001", 12));
+    data[29] ^= 1;
+    EXPECT_TRUE(writeRawBytes(path, data.data(), data.size()));
+    EXPECT_FALSE(portrait.Refresh("face0001", 7));
+    EXPECT_FALSE(portrait.Ready());
+    data[29] ^= 1;
+    data.push_back(0);
+    EXPECT_TRUE(writeRawBytes(path, data.data(), data.size()));
+    EXPECT_FALSE(portrait.Refresh("face0002", 7));
+    EXPECT_FALSE(portrait.Refresh("face0001", 7));
+    EXPECT_FALSE(portrait.Ready());
+    f_unlink(path);
+}
+
+TEST_CASE(ProfilePortrait, FullColorSetUsesOnlyOpaqueObjIndices)
+{
+    FaultGuard guard;
+    const char* path = "/_aura/p/face0003/portrait.bin";
+    std::vector<uint8_t> data(aura::kPortraitBytes);
+    memcpy(data.data(), "ALP1face0003", 12);
+    data[13] = 9;
+    for (int i = 0; i < 1024; ++i)
+    {
+        const auto color = 0x8000 | i | ((i % 32) << 10);
+        data[16 + i*2] = color & 255;
+        data[17 + i*2] = color >> 8;
+    }
+    const auto crc = aura::PortraitCrc32(data.data(), data.size()-4);
+    for (int i = 0; i < 4; ++i)
+        data[data.size()-4+i] = crc >> (8*i);
+    EXPECT_TRUE(writeRawBytes(path, data.data(), data.size()));
+
+    ProfilePortrait portrait;
+    EXPECT_TRUE(portrait.Refresh("face0003", 0));
+    unsigned used = 0;
+    for (auto tile : portrait.tiles)
+        for (int i = 0; i < 8; ++i)
+            used |= 1u << ((tile >> (i * 4)) & 15);
+    EXPECT_EQ(used, 0xfffeu);
+    EXPECT_EQ(portrait.palette[portrait.tiles[0] & 15], 0);
+    EXPECT_EQ(portrait.palette[portrait.tiles[127] >> 28], 0x7fff);
+    f_unlink(path);
 }

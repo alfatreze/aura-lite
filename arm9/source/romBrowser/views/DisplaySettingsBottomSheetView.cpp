@@ -5,6 +5,8 @@
 #include "core/StringUtil.h"
 #include "core/math/RgbMixer.h"
 #include "gui/GraphicsContext.h"
+#include "gui/OamBuilder.h"
+#include "gui/palette/DirectPalette.h"
 #include "gui/RoundedPillTiles.h"
 #include "gui/VramContext.h"
 #include "gui/IVramManager.h"
@@ -29,7 +31,9 @@ namespace
 {
     constexpr int TITLE_LABEL_X = 14;
     constexpr int TITLE_LABEL_Y = 9;
-    constexpr int THEMES_BTN_X  = 184;
+    constexpr int THEMES_BTN_X  = 68;
+    constexpr int PORTRAIT_X = 212;
+    constexpr int PORTRAIT_Y = 2;
     constexpr int THEMES_BTN_Y  = 7;
     constexpr int THEMES_BTN_W  = 60;
 
@@ -73,7 +77,7 @@ namespace
         { 132, 120, 112,  3 }, // 6: Clean Names
         {  14, 137, 110,  4 }, // 7: UI Sound FX
         { 132, 137, 112,  4 }, // 8: Music / BGM
-        { 104,   8,  74, -1 }, // 9: CycleProfile
+        { 132,   8,  74, -1 }, // 9: CycleProfile
     };
 }
 
@@ -81,7 +85,7 @@ DisplaySettingsBottomSheetView::DisplaySettingsBottomSheetView(
     DisplaySettingsViewModel* viewModel, const MaterialColorScheme* materialColorScheme,
     const IFontRepository* fontRepository)
     : _viewModel(viewModel)
-    , _titleLabel(Label2DView::CreateShared(86, 16, 20, fontRepository->GetFont(FontType::Medium11)))
+    , _titleLabel(Label2DView::CreateShared(52, 16, 20, fontRepository->GetFont(FontType::Medium11)))
     , _themesPillLabel(Label2DView::CreateShared(THEMES_BTN_W - 8, 16, 16, fontRepository->GetFont(FontType::Medium7_5)))
     , _layoutLabel(Label2DView::CreateShared(52, 16, 16, fontRepository->GetFont(FontType::Regular10)))
     , _sortingLabel(Label2DView::CreateShared(52, 16, 16, fontRepository->GetFont(FontType::Regular10)))
@@ -177,6 +181,10 @@ void DisplaySettingsBottomSheetView::InitVram(const VramContext& vramContext)
     const auto objVramManager = vramContext.GetObjVramManager();
     if (objVramManager)
     {
+        _portraitVramOffset = objVramManager->Alloc(sizeof(_portrait.tiles));
+        _portraitVram = objVramManager->GetVramAddress(_portraitVramOffset);
+        _portraitDirty = _portrait.Ready();
+
         _layoutOptions[0]->SetIconVramOffset(LoadIcon(*objVramManager, hGridIconTiles, hGridIconTilesLen));
         _layoutOptions[1]->SetIconVramOffset(LoadIcon(*objVramManager, vGridIconTiles, vGridIconTilesLen));
         _layoutOptions[2]->SetIconVramOffset(LoadIcon(*objVramManager, bannerListIconTiles, bannerListIconTilesLen));
@@ -212,6 +220,8 @@ Rectangle DisplaySettingsBottomSheetView::GetChipRect(int idx) const
 
 int DisplaySettingsBottomSheetView::HitTestChip(const Point& p) const
 {
+    if (ShowPortrait() && Rectangle(_position.x + PORTRAIT_X, _position.y + PORTRAIT_Y, 32, 32).Contains(p))
+        return PROFILE_CHIP_IDX;
     for (int i = 0; i < CHIP_COUNT; ++i)
     {
         if (GetChipRect(i).Contains(p))
@@ -288,7 +298,10 @@ void DisplaySettingsBottomSheetView::RefreshChipTexts(bool force)
     for (int i = 0; fxIdStr && fxIdStr[i] != '\0'; ++i)
         fxIdHash = fxIdHash * 31u + static_cast<u8>(fxIdStr[i]);
     u32 nameHash = 0;
-    const char* profName = _viewModel->GetActiveProfileName();
+    const auto& player = _viewModel->GetActiveProfile();
+    if (_portrait.Refresh(player.uid8, player.avatarId))
+        _portraitDirty = true;
+    const char* profName = player.displayName.c_str();
     for (int i = 0; profName && profName[i] != '\0'; ++i)
         nameHash = nameHash * 31u + static_cast<u8>(profName[i]);
     u32 sig = (static_cast<u32>(s.accentPreset & 7))
@@ -395,6 +408,33 @@ void DisplaySettingsBottomSheetView::Update()
     }
 }
 
+void DisplaySettingsBottomSheetView::VBlank()
+{
+    BottomSheetView::VBlank();
+    if (_portraitDirty && _portraitVram)
+    {
+        CopyCpu32ToVram(_portrait.tiles, _portraitVram, sizeof(_portrait.tiles));
+        _portraitDirty = false;
+    }
+}
+
+void DisplaySettingsBottomSheetView::DrawPortrait(GraphicsContext& graphicsContext)
+{
+    const int x = _position.x + PORTRAIT_X;
+    const int y = _position.y + PORTRAIT_Y;
+    auto& oam = graphicsContext.GetOamManager();
+    if (!ShowPortrait() || !graphicsContext.IsVisible(Rectangle(x, y, 32, 32)) || !oam.HasFreeOam())
+        return;
+
+    const u32 row = graphicsContext.GetPaletteManager().AllocRow(DirectPalette(_portrait.palette), y, y + 32);
+    if (row == PALETTE_MANAGER_ROW_IDX_INVALID)
+        return;
+    OamBuilder::OamWithSize<32, 32>(x, y, _portraitVramOffset >> 7)
+        .WithPalette16(row)
+        .WithPriority(graphicsContext.GetPriority())
+        .Build(*oam.AllocOams(1));
+}
+
 void DisplaySettingsBottomSheetView::Draw(GraphicsContext& graphicsContext)
 {
     graphicsContext.SetClipArea(GetBounds());
@@ -446,6 +486,7 @@ void DisplaySettingsBottomSheetView::Draw(GraphicsContext& graphicsContext)
         }
 
         BottomSheetView::Draw(graphicsContext);
+        DrawPortrait(graphicsContext);
     }
     graphicsContext.SetPriority(oldPrio);
     graphicsContext.ResetClipArea();
@@ -577,7 +618,7 @@ SharedPtr<View> DisplaySettingsBottomSheetView::MoveFocus(const SharedPtr<View>&
     (void)source;
     if (currentFocus.GetPointer() == _themesPillLabel.GetPointer())
     {
-        if (direction == FocusMoveDirection::Left)
+        if (direction == FocusMoveDirection::Right)
         {
             _themesFocused = false;
             _focusedChip = PROFILE_CHIP_IDX;
@@ -587,7 +628,7 @@ SharedPtr<View> DisplaySettingsBottomSheetView::MoveFocus(const SharedPtr<View>&
         {
             _themesFocused = false;
             _focusedChip = -1;
-            return _layoutOptions[3];
+            return _layoutOptions[0];
         }
         return nullptr;
     }
@@ -611,7 +652,7 @@ SharedPtr<View> DisplaySettingsBottomSheetView::MoveFocus(const SharedPtr<View>&
             }
             if (direction == FocusMoveDirection::Up)
             {
-                if (idx <= 2)
+                if (idx >= 2)
                 {
                     _focusedChip = PROFILE_CHIP_IDX;
                     return _chipLabels[PROFILE_CHIP_IDX];
@@ -667,7 +708,7 @@ SharedPtr<View> DisplaySettingsBottomSheetView::MoveFocus(const SharedPtr<View>&
             _themesFocused = false;
             if (i == PROFILE_CHIP_IDX)
             {
-                if (direction == FocusMoveDirection::Right)
+                if (direction == FocusMoveDirection::Left)
                 {
                     _focusedChip = -1;
                     _themesFocused = true;
@@ -676,7 +717,7 @@ SharedPtr<View> DisplaySettingsBottomSheetView::MoveFocus(const SharedPtr<View>&
                 if (direction == FocusMoveDirection::Down)
                 {
                     _focusedChip = -1;
-                    return _layoutOptions[1];
+                    return _layoutOptions[3];
                 }
                 return nullptr;
             }

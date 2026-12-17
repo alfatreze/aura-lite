@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include "services/settings/ProfilePortrait.h"
 #include "BottomSheetView.h"
 #include "gui/views/Label2DView.h"
 #include "IconButton2DView.h"
@@ -15,6 +16,7 @@ class DisplaySettingsBottomSheetView : public BottomSheetView
 public:
     void InitVram(const VramContext& vramContext) override;
     void Update() override;
+    void VBlank() override;
     void Draw(GraphicsContext& graphicsContext) override;
     bool HandleInput(const InputProvider& inputProvider, FocusManager& focusManager) override;
     void HandlePenDown(const Point& touchPoint, FocusManager& focusManager) override;
@@ -58,6 +60,13 @@ private:
     char _pendingPinUid[9] = {};
     char _pinAttempt[5] = {};
     u8 _pinAttemptLen = 0;
+    ProfilePortrait _portrait;
+    u32 _portraitVramOffset = 0;
+    vu16* _portraitVram = nullptr;
+    bool _portraitDirty = false;
+    bool ShowPortrait() const { return !_pinEntryActive && _portraitVram && _portrait.Ready(); }
+    void DrawPortrait(GraphicsContext& graphicsContext);
+
     u32 _chipCapVramOffset = 0;
     u32 _chipMidVramOffset = 0;
     u32 _chipRefreshSig = 0xFFFFFFFF;
