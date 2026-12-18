@@ -17,6 +17,17 @@
 
 namespace
 {
+    struct HeaderTab
+    {
+        int x;
+        int width;
+        // Two pixels of horizontal padding meet halfway between adjacent pills.
+        constexpr bool Hit(int px) const { return px >= x - 2 && px < x + width + 2; }
+    };
+    constexpr HeaderTab rankingTab { 6, 78 };
+    constexpr HeaderTab recentTab { 88, 78 };
+    constexpr HeaderTab exitTab { 204, 46 };
+
     const char* extractFileName(const char* path)
     {
         if (!path)
@@ -232,7 +243,8 @@ void ActivityLogProcess::RenderTopScreen()
         BitmapCanvas::DrawTextCenteredInBox(buf, kFontCaption, x, 26, 76, 12, label, _pal.muted);
         char valBuf[12];
         mini_snprintf(valBuf, sizeof(valBuf), "%u", static_cast<unsigned>(value));
-        BitmapCanvas::DrawTextCenteredInBox(buf, kFontTitle, x, 37, 76, 19, valBuf, _pal.text);
+        const auto& font = BitmapCanvas::MeasureTextAA(kFontTitle, valBuf) <= 68 ? kFontTitle : kFontCaption;
+        BitmapCanvas::DrawTextCenteredInBox(buf, font, x, 37, 76, 19, valBuf, _pal.text, 72);
     };
     drawKpi(8, "Total Plays", _totalPlays);
     drawKpi(90, "Titles", static_cast<u32>(_rankingItems.size()));
@@ -242,9 +254,11 @@ void ActivityLogProcess::RenderTopScreen()
     BitmapCanvas::DrawRoundedCard(buf, 8, 63, 240, 65, 10, _pal.cardBg, _pal.darkMode ? 210 : 235, _pal.glass, 32);
     BitmapCanvas::DrawTextAA(buf, kFontCaption, 16, 67, "14 days on card", _pal.muted);
 
-    char peakStr[24];
+    char peakStr[36];
     mini_snprintf(peakStr, sizeof(peakStr), "Latest: %u  \x01  Peak: %u", _dayCounts[13], _maxDayCount);
-    BitmapCanvas::DrawTextRightAA(buf, kFontCaption, 240, 67, peakStr, _pal.text);
+    if (BitmapCanvas::MeasureTextAA(kFontCaption, peakStr) > 132)
+        mini_snprintf(peakStr, sizeof(peakStr), "Now %u  Peak %u", _dayCounts[13], _maxDayCount);
+    BitmapCanvas::DrawTextRightAA(buf, kFontCaption, 240, 67, peakStr, _pal.text, 132);
 
     constexpr int CHART_BASE_Y = 121;
     constexpr int MAX_BAR_H = 36;
@@ -288,13 +302,25 @@ void ActivityLogProcess::RenderTopScreen()
         else
             mini_snprintf(metaLine, sizeof(metaLine), "%u plays  %u min",
                 static_cast<unsigned>(sel.playCount), static_cast<unsigned>(sel.playMinutes));
+        if (BitmapCanvas::MeasureTextAA(kFontCaption, metaLine) > 220)
+        {
+            if (_enterMinutes)
+                mini_snprintf(metaLine, sizeof(metaLine), "Add %u min to %u min?",
+                    static_cast<unsigned>(_extraMinutes), static_cast<unsigned>(sel.playMinutes));
+            else if (!sel.playMinutes)
+                mini_snprintf(metaLine, sizeof(metaLine), "%u plays  Time unknown", static_cast<unsigned>(sel.playCount));
+            else
+                mini_snprintf(metaLine, sizeof(metaLine), "%u plays  %u min",
+                    static_cast<unsigned>(sel.playCount), static_cast<unsigned>(sel.playMinutes));
+        }
         BitmapCanvas::DrawTextAA(buf, kFontCaption, 18, 155, metaLine, _pal.muted, 220);
     }
 
     // Cleanly positioned outside cards with zero collision
     const bool mayLog = !items.empty() && items[_selectedIdx].localLaunch && !_activityError;
     const char* hint = _enterMinutes ? "Pad: +/-1 or 10   A: Add   B: Cancel" :
-        _logResult ? _logResult : mayLog ? "Y: Add missing time   L/R: Tab   B: Exit" : "Loader returns + logged time   B: Exit";
+        _logResult ? _logResult : mayLog ? "Y: Add missing time   L/R: Tab   B: Exit" :
+        _rankingItems.empty() ? "B: Exit" : "L/R: Tab   B: Exit";
     BitmapCanvas::DrawTextCenteredAA(buf, kFontCaption, 128, 177, hint, _pal.muted);
 
     DC_FlushRange(buf, 256 * 192 * 2);
@@ -309,8 +335,9 @@ void ActivityLogProcess::RenderBottomScreen()
         BitmapCanvas::RenderAuraBackdrop(buf, 252, 245, 252, 240, 228, 244, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 
     // Header segmented tabs + Exit pill
-    auto drawTab = [&] (int x, int w, const char* label, bool active)
+    auto drawTab = [&] (HeaderTab tab, const char* label, bool active)
     {
+        const int x = tab.x, w = tab.width;
         if (active)
             BitmapCanvas::FillRoundedRect(buf, x, 3, w, 17, 8, _pal.accent, 255);
         else
@@ -318,9 +345,9 @@ void ActivityLogProcess::RenderBottomScreen()
         BitmapCanvas::DrawTextCenteredInBox(buf, kFontCaption, x, 3, w, 17, label, active ? _pal.onAccent : _pal.text);
     };
 
-    drawTab(6, 78, "Ranking", _tab == 0);
-    drawTab(88, 78, "Recent", _tab == 1);
-    drawTab(204, 46, "Exit", false);
+    drawTab(rankingTab, "Ranking", _tab == 0);
+    drawTab(recentTab, "Recent", _tab == 1);
+    drawTab(exitTab, "Exit", false);
 
     const auto& items = ActiveItems();
     if (items.empty())
@@ -336,6 +363,14 @@ void ActivityLogProcess::RenderBottomScreen()
         if (item.playCount > topPlays)
             topPlays = item.playCount;
     }
+
+    // Keep the numeric column clear even for imported 32-bit launch totals.
+    char countBuf[12];
+    mini_snprintf(countBuf, sizeof(countBuf), "%ux", static_cast<unsigned>(topPlays));
+    constexpr int BAR_X = 172;
+    const int countX = 244 - BitmapCanvas::MeasureTextAA(kFontCaption, countBuf);
+    const int barWidth = std::min(42, countX - 5 - BAR_X);
+    const int titleEnd = std::min(BAR_X - 7, countX - 5);
 
     for (int r = 0; r < VISIBLE_ROWS; ++r)
     {
@@ -357,20 +392,22 @@ void ActivityLogProcess::RenderBottomScreen()
         else if (idx == 1) rankColor = _pal.silver;
         else if (idx == 2) rankColor = _pal.bronze;
 
-        char rankBuf[8];
+        char rankBuf[16];
         mini_snprintf(rankBuf, sizeof(rankBuf), "#%d", idx + 1);
-        BitmapCanvas::DrawTextCenteredInBox(buf, kFontCaption, 9, ry, 24, 21, rankBuf, rankColor);
+        const int rankWidth = std::max(24, BitmapCanvas::MeasureTextAA(kFontCaption, rankBuf));
+        BitmapCanvas::DrawTextCenteredInBox(buf, kFontCaption, 9, ry, rankWidth, 21, rankBuf, rankColor);
 
-        BitmapCanvas::DrawTextAA(buf, kFontBody, 35, BitmapCanvas::DrawTextVertCenteredY(kFontBody, ry, 21),
-            it.title, _pal.text, 130);
+        const int titleX = 11 + rankWidth;
+        BitmapCanvas::DrawTextAA(buf, kFontBody, titleX, BitmapCanvas::DrawTextVertCenteredY(kFontBody, ry, 21),
+            it.title, _pal.text, titleEnd - titleX);
 
-        constexpr int BAR_X = 172;
-        constexpr int BAR_W = 42;
-        BitmapCanvas::FillRoundedRect(buf, BAR_X, ry + 8, BAR_W, 5, 2, _pal.track, 200);
-        int fillW = std::max(4, static_cast<int>((static_cast<u64>(it.playCount) * BAR_W) / topPlays));
-        BitmapCanvas::FillRoundedRect(buf, BAR_X, ry + 8, fillW, 5, 2, _pal.accent, 255);
+        if (barWidth >= 8)
+        {
+            BitmapCanvas::FillRoundedRect(buf, BAR_X, ry + 8, barWidth, 5, 2, _pal.track, 200);
+            int fillW = std::max(4, static_cast<int>((static_cast<u64>(it.playCount) * barWidth) / topPlays));
+            BitmapCanvas::FillRoundedRect(buf, BAR_X, ry + 8, fillW, 5, 2, _pal.accent, 255);
+        }
 
-        char countBuf[12];
         mini_snprintf(countBuf, sizeof(countBuf), "%ux", static_cast<unsigned>(it.playCount));
         BitmapCanvas::DrawTextRightAA(buf, kFontCaption, 244, BitmapCanvas::DrawTextVertCenteredY(kFontCaption, ry, 21),
             countBuf, selected ? _pal.accent : _pal.text);
@@ -452,6 +489,8 @@ void ActivityLogProcess::Run()
             redraw = true;
         }
 
+        // The tab may have changed on this frame. Recent excludes undated games.
+        count = static_cast<int>(ActiveItems().size());
         if (_inputRepeater.Triggered(InputKey::DpadDown) && count > 0)
         {
             _selectedIdx = (_selectedIdx + 1) % count;
@@ -472,17 +511,17 @@ void ActivityLogProcess::Run()
         {
             if (pt.y < BAR_H)
             {
-                if (pt.x >= 4 && pt.x <= 86)
+                if (rankingTab.Hit(pt.x))
                 {
                     SwitchTab(0);
                     redraw = true;
                 }
-                else if (pt.x >= 90 && pt.x <= 172)
+                else if (recentTab.Hit(pt.x))
                 {
                     SwitchTab(1);
                     redraw = true;
                 }
-                else if (pt.x >= 206 && pt.x <= 252)
+                else if (exitTab.Hit(pt.x))
                 {
                     gUiSoundService.Play(UiSound::Cancel);
                     Exit();

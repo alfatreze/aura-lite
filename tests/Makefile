@@ -65,7 +65,7 @@ DEPS := $(OBJS:.o=.d) $(EXTRA_OBJS:.o=.d) $(FF_OBJS:.o=.d)
 
 .PHONY: run test clean
 
-test: run
+test: run visual
 
 run: $(TARGET) $(FF_TARGET)
 	./$(TARGET)
@@ -107,3 +107,13 @@ clean:
 	rm -rf $(THIS_DIR)/build
 
 -include $(DEPS)
+
+VISUAL := $(THIS_DIR)/build/visual
+.PHONY: visual
+visual:
+	@mkdir -p $(VISUAL)
+	python3 $(THIS_DIR)/visual/native.py $(VISUAL)/native.inc
+	$(CC) $(CFLAGS) -c $(TOP)/common/core/mini-printf.c -o $(VISUAL)/mini-printf.o
+	$(CXX) $(filter-out -MMD -MP,$(CXXFLAGS)) $(INCLUDES) -I$(VISUAL) -Wno-unused-function $(THIS_DIR)/visual/screens.cpp $(TOP)/arm9/source/core/StringUtil.cpp $(VISUAL)/mini-printf.o -o $(VISUAL)/screens
+	cd $(VISUAL) && rm -f ./*.rgb && UBSAN_OPTIONS=halt_on_error=1 ./screens
+	python3 $(THIS_DIR)/visual/check.py $(VISUAL_ARGS)
