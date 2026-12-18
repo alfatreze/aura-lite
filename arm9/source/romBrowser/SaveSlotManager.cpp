@@ -276,6 +276,12 @@ bool SaveSlotManager::BackupSave(
         return false;
     }
 
+    if (saveSlot > 3)
+    {
+        StringUtil::Copy(outStatus, "Invalid save slot", maxLen);
+        return false;
+    }
+
     char canonRom[AURA_MAX_SAVE_PATH]{};
     if (!aura_canonicalize_rom_path(romPath, canonRom, sizeof(canonRom)))
     {
@@ -295,6 +301,18 @@ bool SaveSlotManager::BackupSave(
     {
         StringUtil::Copy(outStatus, "Save read error", maxLen);
         return false;
+    }
+
+    // A matching hash is insufficient when two ROM paths share a save ID.
+    if (!isOwner && srcProbe == AtomicFatFile::FatProbeStatus::Regular)
+    {
+        const auto binding = CheckOrBindSaveRom(srcSavePath, canonRom, false);
+        if (binding == AURA_BIND_COLLISION || binding == AURA_BIND_ERROR)
+        {
+            StringUtil::Copy(outStatus, binding == AURA_BIND_COLLISION
+                ? "Save belongs to another ROM" : "Cannot verify save", maxLen);
+            return false;
+        }
     }
 
     u32 srcSize = 0;

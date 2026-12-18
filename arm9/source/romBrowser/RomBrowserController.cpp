@@ -4,6 +4,7 @@
 #include <string.h>
 #include "core/mini-printf.h"
 #include "core/StringUtil.h"
+#include "LumenLaunch.h"
 #include "fat/Directory.h"
 #include "fat/File.h"
 #include "rtcIpc.h"
@@ -192,16 +193,18 @@ void RomBrowserController::SaveActiveProfileFavoritesAsync()
     if (_activeFavoritesBlocked)
         return;
 
-    std::vector<String<char, 256>> removedSnapshot = _removedProfileFavorites;
-    _ioTaskQueue->Enqueue([this, removedSnapshot = std::move(removedSnapshot)] (const vu8&)
+    // Keep queued tasks small on the DS. Read all three fields together under
+    // the same guard as profile switches, and discard work for an old player.
+    const u32 generation = _favoritesGeneration;
+    _ioTaskQueue->Enqueue([this, generation] (const vu8&)
     {
-        std::string uid8 = _profileService.GetActiveProfile().uid8;
-        std::vector<String<char, 256>> favs;
+        AppSettingsGuard lock(_appSettingsService);
+        if (generation == _favoritesGeneration &&
+            _profileService.SaveProfileFavoritesMerged(_profileService.GetActiveProfile().uid8,
+                _appSettingsService->GetAppSettings().favorites, _removedProfileFavorites))
         {
-            AppSettingsGuard lock(_appSettingsService);
-            favs = _appSettingsService->GetAppSettings().favorites;
+            _removedProfileFavorites.clear();
         }
-        _profileService.SaveProfileFavoritesMerged(uid8, favs, removedSnapshot);
         return TaskResult<void>::Completed();
     });
 }
@@ -295,29 +298,32 @@ bool RomBrowserController::SwitchProfile(const char* uid8, const char* pinAttemp
     if (!uid8 || uid8[0] == '\0')
         return false;
 
-    const std::string oldUid = _profileService.GetActiveProfile().uid8;
-    const bool oldFavoritesBlocked = _activeFavoritesBlocked;
-    const std::vector<String<char, 256>> oldRemovedFavorites = _removedProfileFavorites;
-    std::vector<String<char, 256>> oldFavorites;
+    const auto* target = _profileService.FindProfile(uid8);
+    const char* attempt = pinAttempt ? pinAttempt : "";
+    if (!target || !aura::VerifyKidLockPin(*target, attempt))
     {
-        AppSettingsGuard lock(_appSettingsService);
-        oldFavorites = _appSettingsService->GetAppSettings().favorites;
-    }
-
-    if (!_profileService.SwitchProfile(uid8, pinAttempt ? pinAttempt : ""))
-    {
-        const aura::UserProfile* target = _profileService.FindProfile(uid8);
-        if (target && !target->pinCombo.empty())
-            ShowToast((pinAttempt && pinAttempt[0] != '\0') ? "Wrong PIN" : "PIN required");
-        else
-            ShowToast("Profile switch failed");
+        ShowToast(!target ? "Profile missing" : (attempt[0] ? "Wrong PIN" : "PIN required"));
         gUiSoundService.Play(UiSound::Cancel);
         return false;
     }
 
-    if (!oldFavoritesBlocked)
     {
-        _profileService.SaveProfileFavoritesMerged(oldUid, oldFavorites, oldRemovedFavorites);
+        AppSettingsGuard lock(_appSettingsService);
+        if (!_activeFavoritesBlocked &&
+            !_profileService.SaveProfileFavoritesMerged(_profileService.GetActiveProfile().uid8,
+                _appSettingsService->GetAppSettings().favorites, _removedProfileFavorites))
+        {
+            ShowToast("Could not save favorites");
+            gUiSoundService.Play(UiSound::Cancel);
+            return false;
+        }
+        if (!_profileService.SwitchProfile(uid8, attempt))
+        {
+            ShowToast("Profile switch failed");
+            gUiSoundService.Play(UiSound::Cancel);
+            return false;
+        }
+        ++_favoritesGeneration;
     }
 
     const auto& next = _profileService.GetActiveProfile();
@@ -351,6 +357,7 @@ void RomBrowserController::SyncActiveProfileVisuals()
     }
     _ioTaskQueue->Enqueue([this] (const vu8&)
     {
+        AppSettingsGuard lock(_appSettingsService);
         _profileService.Save();
         return TaskResult<void>::Completed();
     });
@@ -530,6 +537,12 @@ void RomBrowserController::RemovePathFromList(std::vector<String<char, 256>>& li
 
 void RomBrowserController::ToggleFavorite(const FileInfo& fileInfo)
 {
+    if (_activeFavoritesBlocked)
+    {
+        ShowToast("Check profile in Lens");
+        gUiSoundService.Play(UiSound::Cancel);
+        return;
+    }
     if (fileInfo.GetFileType()->GetClassification() == FileTypeClassification::Folder)
         return;
 
@@ -551,21 +564,27 @@ void RomBrowserController::ToggleFavorite(const FileInfo& fileInfo)
             }
         }
 
-        if (!removed)
+        if (!removed && favorites.size() < AppSettings::MAX_FAVORITES)
         {
             favorites.emplace_back(fullPath);
             added = true;
             RemovePathFromList(_removedProfileFavorites, fullPath);
         }
-        else
+        else if (removed)
         {
             RemovePathFromList(_removedProfileFavorites, fullPath);
             _removedProfileFavorites.emplace_back(fullPath);
         }
     }
 
+    if (!added && !removed)
+    {
+        gUiSoundService.Play(UiSound::Cancel);
+        ShowToast("Favorites full");
+        return;
+    }
     gUiSoundService.Play(UiSound::FavoriteToggle);
-    ShowToast(removed ? "Removed Favorite" : (added ? "Added to Favorites" : "Favorites Full"));
+    ShowToast(removed ? "Removed Favorite" : "Added to Favorites");
     SaveSettingsAsync();
     SaveActiveProfileFavoritesAsync();
 
@@ -617,6 +636,13 @@ u8 RomBrowserController::CycleGameSaveSlot(const FileInfo& fileInfo)
 
 bool RomBrowserController::BackupGameSave(const FileInfo& fileInfo, char* outStatus, u32 maxLen)
 {
+    if (_profileService.IsManifestCorrupt())
+    {
+        if (outStatus && maxLen)
+            StringUtil::Copy(outStatus, "Check profile in Lens", maxLen);
+        gUiSoundService.Play(UiSound::Cancel);
+        return false;
+    }
     char fullPath[256];
     GetFullPathForFile(fileInfo, fullPath, sizeof(fullPath));
     const u8 slot = GetGameSaveSlot(fileInfo);
@@ -829,40 +855,17 @@ void RomBrowserController::ShuffleThemeNow()
 
 bool RomBrowserController::HasMultiShellSwitcher() const
 {
-    FILINFO fi;
-    if (f_stat("/_switcher/config.json", &fi) != FR_OK)
-        return false;
-    return (f_stat("/LUMEN_SWITCHER.nds", &fi) == FR_OK) ||
-           (f_stat("/_picoboot.nds", &fi) == FR_OK) ||
-           (f_stat("/boot.nds", &fi) == FR_OK);
+    return LumenLaunch::ResolvePath() != nullptr;
 }
 
 bool RomBrowserController::LaunchMultiShellSwitcher()
 {
-    if (!HasMultiShellSwitcher())
+    const char* switcherPath = LumenLaunch::ResolvePath();
+    if (!switcherPath)
     {
         gUiSoundService.Play(UiSound::Cancel);
-        ShowToast("Lumen not installed");
+        ShowToast("Check Lumen on card");
         return false;
-    }
-
-    const char* switcherPath = "/LUMEN_SWITCHER.nds";
-    FILINFO fi;
-    if (f_stat(switcherPath, &fi) != FR_OK)
-        switcherPath = "/_picoboot.nds";
-    if (f_stat(switcherPath, &fi) != FR_OK)
-        switcherPath = "/boot.nds";
-
-    f_mkdir("/_switcher");
-    {
-        File flag;
-        if (flag.Open("/_switcher/force_menu", FA_WRITE | FA_CREATE_ALWAYS) == FR_OK)
-        {
-            u32 bw = 0;
-            const char one = '1';
-            flag.Write(&one, 1, bw);
-            flag.Close();
-        }
     }
 
     auto* loadParams = pload_getLoadParams();
@@ -877,8 +880,17 @@ bool RomBrowserController::LaunchMultiShellSwitcher()
     char loaderErr[64]{};
     if (!pload_validateBinaries(loaderErr, sizeof(loaderErr)))
     {
+        pload_releaseStagedBinaries();
         gUiSoundService.Play(UiSound::Cancel);
         ShowToast(loaderErr[0] ? loaderErr : "Missing /_pico loader files");
+        return false;
+    }
+
+    if (!LumenLaunch::RequestPicker())
+    {
+        pload_releaseStagedBinaries();
+        gUiSoundService.Play(UiSound::Cancel);
+        ShowToast("Cannot open Lumen menu");
         return false;
     }
 
@@ -986,7 +998,10 @@ bool RomBrowserController::DeleteFile(const FileInfo& fileInfo)
     {
         AppSettingsGuard lock(_appSettingsService);
         auto& settings = _appSettingsService->GetAppSettings();
+        const auto count = settings.favorites.size();
         RemovePathFromList(settings.favorites, fullPath);
+        if (settings.favorites.size() != count)
+            _removedProfileFavorites.emplace_back(fullPath);
         RemovePathFromList(settings.recentFiles, fullPath);
         RemovePathFromList(settings.hiddenPaths, fullPath);
         auto& gm = settings.gameMeta;
@@ -1430,6 +1445,14 @@ void RomBrowserController::UpdateLastUsedFilepath(const char* gameCode)
 
 void RomBrowserController::SetPicoLoaderParams()
 {
+    if (_profileService.IsManifestCorrupt())
+    {
+        // The fallback owner exists for rendering only and cannot select a save.
+        gUiSoundService.Play(UiSound::Cancel);
+        ShowToast("Check profile in Lens");
+        _launchFailedPending = true;
+        return;
+    }
     auto loadParams = pload_getLoadParams();
     loadParams->savePath[0] = 0;
     loadParams->arguments[0] = 0;

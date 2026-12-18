@@ -138,6 +138,8 @@ TEST_CASE(P1_09, CorruptAndSemanticInvalidManifestsBlockedAndRetainedAcrossSave)
         svc.GetMutableActiveProfile().displayName = "Tampered";
         EXPECT_FALSE(svc.Save());
         EXPECT_FALSE(svc.CreateProfile("Blocked", 1, ""));
+        EXPECT_FALSE(svc.SaveProfileFavorites("owner001", {}));
+        EXPECT_FALSE(svc.SaveProfileFavoritesMerged("owner001", {}, {}));
         EXPECT_FALSE(svc.SwitchProfile("owner001", ""));
 
         EXPECT_TRUE(readRawBytes(manifestPath) == c.payload);
@@ -177,6 +179,13 @@ TEST_CASE(P1_09, MissingMainWithCorruptSidecarsBlockedAndExplicitResetRepairs)
     EXPECT_TRUE(readRawBytes(bakPath.c_str()) == badBak);
     EXPECT_TRUE(readRawBytes(partPath.c_str()) == badPart);
 
+    HostFs::MutableFaults().failWriteContains = "profile.json.part";
+    EXPECT_FALSE(svc.ResetCorruptManifestToDefault());
+    HostFs::ResetFaults();
+    EXPECT_TRUE(svc.IsManifestCorrupt());
+    EXPECT_FALSE(svc.WasAutoSeeded());
+    EXPECT_FALSE(svc.Save());
+
     // Explicit repair/reset writes a clean default owner manifest and clears corrupt state
     EXPECT_TRUE(svc.ResetCorruptManifestToDefault());
     EXPECT_FALSE(svc.IsManifestCorrupt());
@@ -188,4 +197,36 @@ TEST_CASE(P1_09, MissingMainWithCorruptSidecarsBlockedAndExplicitResetRepairs)
     EXPECT_EQ(static_cast<int>(cleanReload.GetManifestLoadStatus()), static_cast<int>(aura::ManifestLoadStatus::Loaded));
     EXPECT_EQ(cleanReload.GetProfileCount(), 1u);
     EXPECT_STREQ(cleanReload.GetActiveProfile().uid8.c_str(), "owner001");
+}
+
+TEST_CASE(P1_09, FailedMirrorCannotCommitSwitchOrCreate)
+{
+    HostFs::ResetFaults();
+    cleanupManifestFiles();
+    ProfileService svc;
+    EXPECT_TRUE(svc.Load());
+    aura::UserProfile player;
+    EXPECT_TRUE(svc.CreateProfile("Player", 1, "", &player));
+    EXPECT_FALSE(svc.ResetCorruptManifestToDefault());
+    EXPECT_FALSE(svc.SwitchProfile("owner001/"));
+    const auto before = readRawBytes(aura::ProfilePaths::ManifestPath());
+    HostFs::MutableFaults().failRenameContains = "/profile.json";
+    EXPECT_FALSE(svc.SwitchProfile(player.uid8));
+    EXPECT_FALSE(svc.CreateProfile("New", 2, ""));
+    HostFs::ResetFaults();
+    EXPECT_TRUE(readRawBytes(aura::ProfilePaths::ManifestPath()) == before);
+    ProfileService reloaded;
+    EXPECT_TRUE(reloaded.Load());
+    EXPECT_STREQ(reloaded.GetActiveProfile().uid8.c_str(), "owner001");
+    EXPECT_EQ(reloaded.GetProfileCount(), 2u);
+
+    EXPECT_TRUE(writeRawBytes("/roms/Guard.sav", "SAVE", 4));
+    EXPECT_FALSE(ProfileService::CopyOrMoveDsSaveBetweenProfiles(
+        "/roms/Guard.nds", "TEST", "owner001", "ghost999", true));
+    EXPECT_FALSE(ProfileService::CopyOrMoveDsSaveBetweenProfiles(
+        "/roms/Guard.nds", "TEST", "owner001/", player.uid8.c_str(), true));
+    EXPECT_TRUE(readRawBytes("/roms/Guard.sav") == "SAVE");
+    EXPECT_FALSE(ProfileService::CopyOrMoveDsSaveBetweenProfiles(
+        "/roms/Absent.nds", "TEST", "owner001", "owner001", false));
+    cleanupManifestFiles();
 }

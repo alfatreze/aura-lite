@@ -136,6 +136,7 @@ SharedPtr<IconButton2DView> DisplaySettingsBottomSheetView::CreateLayoutOptionIc
     layoutOption->SetAction([] (IconButtonView* sender, void* arg)
     {
         auto self = reinterpret_cast<DisplaySettingsBottomSheetView*>(arg);
+        self->CancelPinEntry(false);
         self->_focusedChip = -1;
         self->_themesFocused = false;
         for (u32 i = 0; i < self->_layoutOptions.size(); i++)
@@ -160,6 +161,7 @@ SharedPtr<IconButton2DView> DisplaySettingsBottomSheetView::CreateSortOptionIcon
     sortOption->SetAction([] (IconButtonView* sender, void* arg)
     {
         auto self = reinterpret_cast<DisplaySettingsBottomSheetView*>(arg);
+        self->CancelPinEntry(false);
         self->_focusedChip = -1;
         self->_themesFocused = false;
         for (u32 i = 0; i < self->_sortOptions.size(); i++)
@@ -274,7 +276,7 @@ void DisplaySettingsBottomSheetView::ActivateChip(int idx)
                 _pinAttempt[0] = '\0';
                 StringUtil::Copy(_pendingPinUid, _viewModel->GetNextProfileUid(), sizeof(_pendingPinUid));
                 char msg[40]{};
-                mini_snprintf(msg, sizeof(msg), "PIN %s: 4 keys (START cancel)", _viewModel->GetNextProfileName());
+                mini_snprintf(msg, sizeof(msg), "PIN for %s", _viewModel->GetNextProfileName());
                 _viewModel->ShowToast(msg);
                 gUiSoundService.Play(UiSound::ScrollTick);
             }
@@ -350,6 +352,9 @@ void DisplaySettingsBottomSheetView::RefreshChipTexts(bool force)
     mini_snprintf(buf, sizeof(buf), "Music: %s", s.bgmEnabled ? "On" : "Off");
     _chipLabels[8]->SetText(buf);
 
+    // Keep instructions and a touch escape visible when the toast fades.
+    _titleLabel->SetText(_pinEntryActive ? "4 keys" : "Display");
+    _themesPillLabel->SetText(_pinEntryActive ? "Cancel" : "Themes \xE2\x80\xBA");
     if (_pinEntryActive)
     {
         char dots[5] = "____";
@@ -359,7 +364,7 @@ void DisplaySettingsBottomSheetView::RefreshChipTexts(bool force)
     }
     else
     {
-        mini_snprintf(buf, sizeof(buf), "User: %s", profName ? profName : "Owner");
+        mini_snprintf(buf, sizeof(buf), "%s", profName ? profName : "Owner");
     }
     _chipLabels[PROFILE_CHIP_IDX]->SetText(buf);
 }
@@ -597,7 +602,13 @@ void DisplaySettingsBottomSheetView::HandlePenUp(const Point& lastTouchPoint, Fo
     if (_themesPressed && GetThemesButtonRect().Contains(lastTouchPoint))
     {
         _themesPressed = false;
-        _viewModel->GotoSettingsScreen();
+        if (_pinEntryActive)
+        {
+            CancelPinEntry(true);
+            gUiSoundService.Play(UiSound::Cancel);
+        }
+        else
+            _viewModel->GotoSettingsScreen();
         BottomSheetView::HandlePenUp(lastTouchPoint, focusManager);
         return;
     }

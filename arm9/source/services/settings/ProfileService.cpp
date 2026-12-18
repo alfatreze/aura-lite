@@ -247,6 +247,24 @@ bool ProfileService::Save() const
         snapshot.activeUid = snapshot.profiles[0].uid8;
     }
 
+    // Profiles.json is the commit point. If a mirror write fails, a switch or
+    // creation must still be rolled back on disk as well as in memory.
+    for (const auto& p : snapshot.profiles)
+    {
+        const std::string pPath = aura::ProfilePaths::ProfileJsonPath(p.uid8);
+        const std::string pJson = aura::SerializeProfileJson(p);
+        if (!AtomicFatFile::WriteValidated(
+                pPath.c_str(),
+                pJson.data(),
+                static_cast<u32>(pJson.size()),
+                validateProfileFile,
+                nullptr))
+        {
+            rtos_unlockMutex(&_mutex);
+            return false;
+        }
+    }
+
     const std::string manifestJson = aura::SerializeProfilesManifestJson(snapshot);
     if (!AtomicFatFile::WriteValidated(
             aura::ProfilePaths::ManifestPath(),
@@ -259,35 +277,31 @@ bool ProfileService::Save() const
         return false;
     }
 
-    bool allProfilesOk = true;
-    for (const auto& p : snapshot.profiles)
-    {
-        const std::string pPath = aura::ProfilePaths::ProfileJsonPath(p.uid8);
-        const std::string pJson = aura::SerializeProfileJson(p);
-        if (!AtomicFatFile::WriteValidated(
-                pPath.c_str(),
-                pJson.data(),
-                static_cast<u32>(pJson.size()),
-                validateProfileFile,
-                nullptr))
-        {
-            allProfilesOk = false;
-        }
-    }
-
     rtos_unlockMutex(&_mutex);
-    return allProfilesOk;
+    return true;
 }
 
 bool ProfileService::ResetCorruptManifestToDefault()
 {
     rtos_lockMutex(&_mutex);
+    if (!_manifestCorrupt)
+    {
+        rtos_unlockMutex(&_mutex);
+        return false;
+    }
     setFallbackOwnerManifest(_manifest);
     _autoSeeded = true;
     _manifestCorrupt = false;
     _manifestLoadStatus = aura::ManifestLoadStatus::Loaded;
     rtos_unlockMutex(&_mutex);
-    return Save();
+    if (Save())
+        return true;
+    rtos_lockMutex(&_mutex);
+    _manifestCorrupt = true;
+    _autoSeeded = false;
+    _manifestLoadStatus = aura::ManifestLoadStatus::CorruptOrUnsupported;
+    rtos_unlockMutex(&_mutex);
+    return false;
 }
 
 const aura::UserProfile& ProfileService::GetActiveProfile() const
@@ -313,6 +327,8 @@ aura::UserProfile& ProfileService::GetMutableActiveProfile()
 
 const aura::UserProfile* ProfileService::FindProfile(std::string_view uid8) const
 {
+    if (!aura::IsStrictUid8Token(uid8))
+        return nullptr;
     std::string clean = aura::SanitizeProfileUid8(uid8);
     for (const auto& p : _manifest.profiles)
     {
@@ -439,6 +455,8 @@ bool ProfileService::VerifyPinForProfile(std::string_view uid8, std::string_view
 
 bool ProfileService::HasProfileFavoritesFile(std::string_view uid8) const
 {
+    if (_manifestCorrupt || !aura::IsStrictUid8Token(uid8))
+        return false;
     std::string path = aura::ProfilePaths::FavoritesPath(aura::SanitizeProfileUid8(uid8));
     if (AtomicFatFile::RecoverValidatedStatus(path.c_str(), validateFavoritesFile, nullptr) ==
         AtomicFatFile::RecoverStatus::BlockedCorrupt)
@@ -453,6 +471,8 @@ ProfileFavoritesLoadStatus ProfileService::LoadProfileFavoritesDetailed(
     std::vector<String<char, 256>>& outFavorites) const
 {
     outFavorites.clear();
+    if (_manifestCorrupt || !aura::IsStrictUid8Token(uid8))
+        return ProfileFavoritesLoadStatus::CorruptOrIoError;
     std::string path = aura::ProfilePaths::FavoritesPath(aura::SanitizeProfileUid8(uid8));
     if (AtomicFatFile::RecoverValidatedStatus(path.c_str(), validateFavoritesFile, nullptr) ==
         AtomicFatFile::RecoverStatus::BlockedCorrupt)
@@ -493,6 +513,8 @@ bool ProfileService::SaveProfileFavorites(
     std::string_view uid8,
     const std::vector<String<char, 256>>& favorites) const
 {
+    if (_manifestCorrupt || !aura::IsStrictUid8Token(uid8))
+        return false;
     const std::string cleanUid = aura::SanitizeProfileUid8(uid8);
     const std::string path = aura::ProfilePaths::FavoritesPath(cleanUid);
 
@@ -519,6 +541,8 @@ bool ProfileService::SaveProfileFavoritesMerged(
     const std::vector<String<char, 256>>& favorites,
     const std::vector<String<char, 256>>& removedKeys) const
 {
+    if (_manifestCorrupt || !aura::IsStrictUid8Token(uid8))
+        return false;
     const std::string cleanUid = aura::SanitizeProfileUid8(uid8);
     const std::string path = aura::ProfilePaths::FavoritesPath(cleanUid);
 
@@ -614,6 +638,8 @@ MoveSaveOutcome ProfileService::CopyOrMoveDsSaveDetailed(
     if (!romPath || romPath[0] == '\0' || !fromUid || fromUid[0] == '\0' || !toUid || toUid[0] == '\0')
         return sLastMoveResult;
 
+    if (!aura::IsStrictUid8Token(fromUid) || !aura::IsStrictUid8Token(toUid))
+        return sLastMoveResult;
     bool fromIsOwner = IsOwnerUid(fromUid);
     bool toIsOwner = IsOwnerUid(toUid);
     const char* manifestPath = aura::ProfilePaths::ManifestPath();
@@ -629,12 +655,16 @@ MoveSaveOutcome ProfileService::CopyOrMoveDsSaveDetailed(
         aura::ProfilesManifest manifest;
         if (!readFatFileString(manifestPath, json) || !aura::ParseProfilesManifestJson(json, manifest))
             return sLastMoveResult;
-        fromIsOwner = toIsOwner = false;
-        for (const auto& profile : manifest.profiles)
-        {
-            if (profile.uid8 == fromUid) fromIsOwner = profile.isOwner;
-            if (profile.uid8 == toUid) toIsOwner = profile.isOwner;
-        }
+        const auto findPlayer = [&](const char* uid) {
+            return std::find_if(manifest.profiles.begin(), manifest.profiles.end(),
+                [uid](const aura::UserProfile& p) { return strcasecmp(p.uid8.c_str(), uid) == 0; });
+        };
+        const auto from = findPlayer(fromUid);
+        const auto to = findPlayer(toUid);
+        if (from == manifest.profiles.end() || to == manifest.profiles.end())
+            return sLastMoveResult;
+        fromIsOwner = from->isOwner;
+        toIsOwner = to->isOwner;
     }
 
     char srcPath[AURA_MAX_SAVE_PATH]{};
@@ -643,12 +673,6 @@ MoveSaveOutcome ProfileService::CopyOrMoveDsSaveDetailed(
         return sLastMoveResult;
     if (!aura_resolve_ds_slot_save_path(toIsOwner, toUid, gameCode, romPath, saveSlot, dstPath, sizeof(dstPath)))
         return sLastMoveResult;
-
-    if (strcasecmp(srcPath, dstPath) == 0)
-    {
-        sLastMoveResult = moveFile ? MoveSaveOutcome::Moved : MoveSaveOutcome::Copied;
-        return sLastMoveResult;
-    }
 
     if (AtomicFatFile::ProbeFile(srcPath) != AtomicFatFile::FatProbeStatus::Regular)
         return sLastMoveResult;
@@ -662,6 +686,12 @@ MoveSaveOutcome ProfileService::CopyOrMoveDsSaveDetailed(
     };
     if (conflict(fromIsOwner, fromUid, srcPath) || conflict(toIsOwner, toUid, dstPath))
         return sLastMoveResult;
+    if (strcasecmp(srcPath, dstPath) == 0)
+    {
+        sLastMoveResult = moveFile ? MoveSaveOutcome::Moved : MoveSaveOutcome::Copied;
+        return sLastMoveResult;
+    }
+
     if (!toIsOwner)
     {
         const auto binding = SaveSlotManager::CheckOrBindSaveRom(dstPath, romPath, true);
@@ -738,7 +768,7 @@ const char* ProfileService::FormatMoveSaveOutcome(MoveSaveOutcome outcome)
         case MoveSaveOutcome::Moved:
             return "Moved";
         case MoveSaveOutcome::MovedSourceRetained:
-            return "Copied; source kept - delete failed";
+            return "Copied (original kept)";
         case MoveSaveOutcome::Failed:
         default:
             return "Save transfer failed";

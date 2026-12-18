@@ -6,6 +6,7 @@
 #include "services/settings/JsonAppSettingsService.h"
 #include "services/settings/AppSettings.h"
 #include "services/settings/ProfileService.h"
+#include "profile_fixture.h"
 #include "viewer/GameNotesStorage.h"
 
 #include <cstring>
@@ -190,6 +191,7 @@ TEST_CASE(P0_08, DiskIoPropagatesDldiAndDsiSdReadWriteSyncErrors)
 TEST_CASE(P0_08, SaveMovePreservesSourceAndExistingDestOnIoOrVerifyFailure)
 {
     FaultGuard fg;
+    EXPECT_TRUE(seedTransferPlayers());
     f_mkdir("/roms");
     f_mkdir("/roms/nds");
 
@@ -245,7 +247,7 @@ TEST_CASE(P0_08, SaveMovePreservesSourceAndExistingDestOnIoOrVerifyFailure)
     EXPECT_EQ(static_cast<int>(ProfileService::GetLastMoveResult()), static_cast<int>(MoveSaveOutcome::MovedSourceRetained));
     EXPECT_STREQ(
         ProfileService::FormatMoveSaveOutcome(ProfileService::GetLastMoveResult()),
-        "Copied; source kept - delete failed");
+        "Copied (original kept)");
     HostFs::ResetFaults();
 
     EXPECT_TRUE(readRawBytes(aliceSav) == srcBytes);

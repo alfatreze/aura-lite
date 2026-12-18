@@ -5,6 +5,7 @@
 #include "services/settings/JsonAppSettingsService.h"
 #include "services/settings/BackdropFxCatalog.h"
 #include "services/settings/ProfileService.h"
+#include "profile_fixture.h"
 #include "aura/aura_hotkeys.h"
 #include "aura/aura_launch_state.h"
 #include "aura/aura_resolve_save.h"
@@ -549,6 +550,7 @@ TEST_CASE(AuraLiteV02, OwnerLegacySaveVsSecondaryAsciiAndRomHackUniqueness)
 
 TEST_CASE(AuraLiteV02, CopyOrMoveDsSaveBetweenProfilesAtomicCopyAndMove)
 {
+    EXPECT_TRUE(seedTransferPlayers());
     f_mkdir("/roms");
     f_mkdir("/roms/nds");
 

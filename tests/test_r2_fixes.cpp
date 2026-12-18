@@ -9,8 +9,10 @@
 #include "fat/AtomicFatFile.h"
 #include "fat/File.h"
 #include "romBrowser/SaveSlotManager.h"
+#include "romBrowser/LumenLaunch.h"
 #include "services/loader/LoaderCaps.h"
 #include "services/settings/ProfileService.h"
+#include "profile_fixture.h"
 #include "services/settings/ProfilePortrait.h"
 #include "aura/portrait.hpp"
 #include "services/process/ProcessManager.h"
@@ -119,6 +121,7 @@ namespace
 TEST_CASE(R2Fixes, R2_03_TransientFirstStatFailsClosedAndMonotonicPrevGenerations)
 {
     FaultGuard fg;
+    EXPECT_TRUE(seedTransferPlayers());
     f_mkdir("/roms");
     f_mkdir("/roms/nds");
 
@@ -219,6 +222,7 @@ TEST_CASE(R2Fixes, P1_03_AtomicFatFilePreservesValidBakWhenDestinationAbsentOrCo
 TEST_CASE(R2Fixes, P0_08_UnprovenMediaDurabilityRetainsSourceAndMarksOutcome)
 {
     FaultGuard fg;
+    EXPECT_TRUE(seedTransferPlayers());
     f_mkdir("/roms");
     f_mkdir("/roms/nds");
 
@@ -293,6 +297,14 @@ TEST_CASE(R2Fixes, P0_10_P0_11_LegacyAliasesEnumerationFnvCollisionAndOwnerBacku
     EXPECT_EQ(static_cast<int>(SaveSlotManager::CheckOrBindSaveRom(savA, colA, true)), static_cast<int>(AURA_BIND_OK_NEW));
     EXPECT_EQ(static_cast<int>(SaveSlotManager::CheckOrBindSaveRom(savA, colA, true)), static_cast<int>(AURA_BIND_OK_MATCH));
     EXPECT_EQ(static_cast<int>(SaveSlotManager::CheckOrBindSaveRom(savB, colB, true)), static_cast<int>(AURA_BIND_COLLISION));
+
+    EXPECT_TRUE(writeRawBytes(savA, "SAVE_A", 6));
+    char bindStatus[64]{};
+    EXPECT_FALSE(SaveSlotManager::BackupSave(false, "alice002", "NTR-AMCE", colB, nullptr, 0, bindStatus, sizeof(bindStatus)));
+    EXPECT_STREQ(bindStatus, "Save belongs to another ROM");
+    EXPECT_FALSE(SaveSlotManager::BackupSave(false, "alice002", "NTR-AMCE", colA, nullptr, 4, bindStatus, sizeof(bindStatus)));
+    EXPECT_TRUE(SaveSlotManager::BackupSave(false, "alice002", "NTR-AMCE", colA, nullptr, 0, bindStatus, sizeof(bindStatus)));
+    EXPECT_TRUE(readRawBytes(savA) == "SAVE_A");
 
     // 3. Owner backups partitioned by canonical ROM identity + slot + monotonic .prev_<n>.sav
     const char* romDirA = "/roms/dirA/VeryLongSameFilenameTitleThatExceedsNormalStems.nds";
@@ -636,4 +648,30 @@ TEST_CASE(ProfilePortrait, FullColorSetUsesOnlyOpaqueObjIndices)
     EXPECT_EQ(portrait.palette[portrait.tiles[0] & 15], 0);
     EXPECT_EQ(portrait.palette[portrait.tiles[127] >> 28], 0x7fff);
     f_unlink(path);
+}
+
+TEST_CASE(R2Fixes, LumenShortcutRequiresReadableBootPathAndDurablePickerFlag)
+{
+    FaultGuard guard;
+    cleanupWithSidecars("/LUMEN_SWITCHER.nds");
+    cleanupWithSidecars("/_picoboot.nds");
+    cleanupWithSidecars("/_switcher/config.json");
+    cleanupWithSidecars("/_switcher/force_menu");
+    EXPECT_TRUE(writeRawBytes("/_picoboot.nds", "BOOT", 4));
+    EXPECT_TRUE(LumenLaunch::ResolvePath() == nullptr);
+    EXPECT_TRUE(writeRawBytes("/_switcher/config.json", "{}", 2));
+    EXPECT_STREQ(LumenLaunch::ResolvePath(), "/_picoboot.nds");
+    EXPECT_TRUE(writeRawBytes("/LUMEN_SWITCHER.nds", "BOOT", 4));
+    EXPECT_STREQ(LumenLaunch::ResolvePath(), "/LUMEN_SWITCHER.nds");
+    HostFs::MutableFaults().failStatContains = "LUMEN_SWITCHER";
+    HostFs::MutableFaults().failStatRemaining = 1;
+    HostFs::MutableFaults().statError = FR_DISK_ERR;
+    EXPECT_TRUE(LumenLaunch::ResolvePath() == nullptr);
+    HostFs::ResetFaults();
+    HostFs::MutableFaults().failWriteContains = "force_menu.part";
+    EXPECT_FALSE(LumenLaunch::RequestPicker());
+    HostFs::ResetFaults();
+    EXPECT_TRUE(AtomicFatFile::ProbeFile("/_switcher/force_menu") == AtomicFatFile::FatProbeStatus::Absent);
+    EXPECT_TRUE(LumenLaunch::RequestPicker());
+    EXPECT_TRUE(readRawBytes("/_switcher/force_menu") == "1");
 }

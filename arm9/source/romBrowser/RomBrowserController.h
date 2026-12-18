@@ -161,6 +161,7 @@ private:
     ProfileService _profileService;
     std::vector<String<char, 256>> _removedProfileFavorites;
     bool _activeFavoritesBlocked = false;
+    u32 _favoritesGeneration = 0;
 
     void HandleTrigger();
     void HandleNavigateTrigger();
